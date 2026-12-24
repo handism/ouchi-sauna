@@ -1,0 +1,440 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+<meta charset="utf-8">
+<title>おうちサウナ</title>
+<meta name="description" content="写真のような3DCGのサウナを、ブラウザで。サウナ室、水風呂、外気浴を行き来して、ドラッグでまわりを見渡せます。">
+<meta property="og:type" content="website"><meta property="og:site_name" content="おうちサウナ"><meta property="og:title" content="おうちサウナ"><meta property="og:description" content="写真のような3DCGのサウナを、ブラウザで。サウナ室、水風呂、外気浴を行き来して、ドラッグでまわりを見渡せます。"><meta property="og:url" content="https://handism.github.io/ouchi-sauna/"><meta property="og:image" content="https://handism.github.io/ouchi-sauna/ogp.jpg"><meta name="twitter:card" content="summary_large_image">
+<link rel="icon" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 100 100'><text y='.9em' font-size='90'>♨️</text></svg>">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Zen+Kaku+Gothic+New:wght@500;700&display=swap">
+<style>
+:root{color-scheme:dark}
+*{box-sizing:border-box;min-width:0}[hidden]{display:none!important}
+html,body{height:100%}
+body{margin:0;background:#0c0603;color:#fff3e2;font:500 16px/1.5 "Zen Kaku Gothic New","Hiragino Sans","Yu Gothic",sans-serif;overflow:hidden}
+canvas{position:fixed;inset:0;width:100%;height:100%;cursor:grab;touch-action:none;outline:0}
+canvas:active{cursor:grabbing}
+button{font:inherit;font-weight:700;color:inherit;min-height:44px;padding:6px 16px;border:0;border-radius:8px;background:#fff3e21f;cursor:pointer}
+button:hover{background:#fff3e238}button:disabled{opacity:.45;cursor:default}
+button.main,button[aria-pressed=true]{background:#ffb066;color:#2a1003}
+:focus-visible{outline:3px solid #fff;outline-offset:2px}
+#bar{position:fixed;left:0;right:0;bottom:0;padding:44px max(16px,3vw) 16px;background:linear-gradient(#0c060300,#0c0603e0 45%);display:flex;flex-wrap:wrap;gap:8px 18px;align-items:center;justify-content:space-between;transition:opacity .8s}
+#bar>div{display:flex;flex-wrap:wrap;gap:8px;align-items:center}
+.idle #bar{opacity:0}.idle canvas{cursor:none}
+#bar:focus-within{opacity:1}
+label{display:flex;align-items:center;gap:8px;font-size:14px}
+input{accent-color:#ffb066;width:96px;height:44px;margin:0}
+#say{position:fixed;top:18px;left:16px;right:16px;margin:0;text-align:center;font-weight:700;font-size:18px;text-shadow:0 1px 10px #000,0 0 3px #000;pointer-events:none;transition:opacity 1s}
+#fade{position:fixed;inset:0;background:#050302;opacity:0;pointer-events:none;transition:opacity .35s}#fade.on{opacity:1}
+#gate{position:fixed;inset:0;display:flex;flex-direction:column;justify-content:flex-end;gap:14px;align-items:flex-start;padding:0 max(24px,6vw) max(32px,9vh);background:linear-gradient(#0c060310 30%,#0c0603d9)}
+#gate h1{font-size:clamp(32px,5vw,52px);line-height:1.1;margin:0;font-weight:700}
+#gate p{margin:0;max-width:34em;text-wrap:pretty}
+#gate button{font-size:18px;min-height:52px;padding:8px 28px}
+#load{height:5px;width:min(320px,80vw);background:#fff3;border-radius:3px;overflow:hidden}#load i{display:block;height:100%;width:0;background:#ffb066}
+#time{font-variant-numeric:tabular-nums}
+@media(max-width:700px){input{width:72px}#bar{gap:6px 10px}button{padding:6px 11px}.cap{display:none}}
+</style>
+</head>
+<body>
+<canvas id="c" tabindex="0" aria-label="サウナ室の全方位映像。ドラッグか矢印キーで見回せます"></canvas>
+<div id="bar" hidden>
+  <div><button class="main" id="pour" data-in="sauna">ロウリュする</button><button id="fan" data-in="sauna">熱波を送る</button><button class="main" id="splash" data-in="cold" hidden>水をすくう</button><button class="main" id="breath" data-in="rest" hidden>深呼吸する</button><button id="timer"><span id="time">12分計る</span></button></div>
+  <div id="seats"><span class="cap">場所</span></div>
+  <div id="views"><span class="cap">景色</span></div>
+  <div><label>照明 <input id="lamp" type="range" min="0" max="150" value="100"></label><label data-in="sauna">火加減 <input id="fire" type="range" min="20" max="200" value="100"></label><label>音量 <input id="vol" type="range" min="0" max="100" value="70"></label><button id="full">全画面</button></div>
+</div>
+<div id="fade"></div>
+<p id="say" role="status"></p>
+<div id="gate"><h1>おうちサウナ</h1><p>サウナ室、水風呂、外気浴を行き来して、ドラッグでまわりを見渡せます。イヤホンをつけると、薪の音がストーブの方向から聞こえます。</p><div id="load" role="progressbar" aria-label="読み込み"><i></i></div><button class="main" id="enter" disabled>読み込み中</button></div>
+<script>
+{
+const $=i=>document.getElementById(i),clamp=(x,a,b)=>Math.max(a,Math.min(b,x)),R=Math.random,cv=$('c');
+const calm=matchMedia('(prefers-reduced-motion:reduce)');
+const gl=cv.getContext('webgl2',{antialias:false,alpha:false,powerPreference:'high-performance',preserveDrawingBuffer:false});
+let M,seat,yaw=.2,pit=-.12,fov=78,vy=0,vp=0,ready=false,entered=false;
+const fail=t=>{$('enter').textContent=t;$('enter').disabled=true};
+
+/* ---------- シェーダー ---------- */
+const VS=`#version 300 es
+void main(){vec2 p=vec2(gl_VertexID==1?3.:-1.,gl_VertexID==2?3.:-1.);gl_Position=vec4(p,0,1);}`;
+const HEAD=`#version 300 es
+precision highp float;precision highp sampler3D;
+out vec4 o;uniform vec2 res;uniform vec3 eye,mx,lv;uniform mat3 cam;uniform float tanf,time,flick;
+const float PI=3.14159265;
+vec2 uvOf(vec3 d){return vec2(atan(d.x,d.y)/(2.*PI)+.5,.5-asin(clamp(d.z,-1.,1.))/PI);}
+vec3 ray(vec2 f){vec2 p=(f*2.-res)/res.y*tanf;return normalize(cam*vec3(p,-1.));}
+`;
+const WATER=`
+uniform sampler2D ms,ev;uniform sampler3D noi;uniform float evm,seaZ;
+vec3 decL(vec3 v,float m){return 2e-4*(exp2(v*log2(1.+m/2e-4))-1.);} // 暗部の階調を残す対数の符号化
+float oct(vec2 p,float l,float t){return texture(noi,vec3(p/(l*4.),t)).r-.5;}
+// 近くの波: 立体ノイズを岸(手前)へ寄せながら形を変える。左右の流れは打ち消し合わせる
+vec2 slope(vec2 p,float fp,out float lost){
+  p=mat2(.97,.24,-.24,.97)*p*vec2(.62,1.);vec2 g=vec2(0);lost=0.;float l=3.4,a=.135;
+  for(int i=0;i<5;i++){float f=float(i),w=1.-smoothstep(l*.10,l*.55,fp),e=l*.12;vec2 q=p+vec2(i%2==0?.05:-.05,.58-.09*f)*time+f*3.7;float z=time*(.035+.030*f)+f*.37;
+    if(w>.01){float c=oct(q,l,z);g+=w*a*vec2(oct(q+vec2(e,0),l,z)-c,oct(q+vec2(0,e),l,z)-c)/e;}
+    lost+=(1.-w)*a/l*.20;l*=.42;a*=.37;}
+  return g;}
+// 遠くの波: 波長ごとに進む速さが違う本物の波の式(角速度=√(g・波数))で、向きの散った波を足し合わせる
+const vec4 WV[18]=vec4[18](vec4(-3.7713,-4.9507,7.8136,0.896),vec4(4.7062,-3.0841,7.4295,2.355),vec4(-2.0308,-4.1659,6.7428,3.779),vec4(3.4566,-1.5955,6.1112,4.155),vec4(-1.4649,-3.0900,5.7920,5.692),vec4(0.5132,-2.9007,5.3757,5.145),vec4(-0.6919,-2.4071,4.9568,2.542),vec4(1.1994,-1.5167,4.3554,0.117),vec4(-1.3330,-1.2405,4.2266,0.572),vec4(0.6429,-1.2184,3.6762,5.948),vec4(-0.4891,-1.2184,3.5888,1.964),vec4(0.2081,-1.0270,3.2062,1.027),vec4(-0.3964,-0.7902,2.9450,5.125),vec4(0.1211,-0.7729,2.7704,2.632),vec4(-0.4571,-0.4622,2.5252,0.192),vec4(0.0623,-0.5410,2.3114,6.079),vec4(-0.1700,-0.4159,2.0995,2.282),vec4(0.2381,-0.3178,1.9737,4.233));const float WA[18]=float[18](0.0220,0.0223,0.0228,0.0234,0.0237,0.0241,0.0246,0.0254,0.0255,0.0264,0.0266,0.0273,0.0279,0.0283,0.0289,0.0295,0.0302,0.0307);
+vec2 swell(vec2 p,vec2 h,float along,float lat,out float lost){
+  vec2 g=vec2(0),o2=vec2(h.y,-h.x);float v=0.;
+  for(int i=0;i<18;i++){vec2 k=WV[i].xy,f=vec2(dot(k,h)*along,dot(k,o2)*lat);float w=exp(-.16*dot(f,f)),a=WA[i];v+=a*a*(1.-w*w)*.5;if(w>.02)g+=normalize(k)*a*w*cos(dot(k,p)-WV[i].z*time+WV[i].w);}
+  lost=sqrt(v);return g;}
+vec3 sea(vec3 d,vec3 pre){
+  float t=(seaZ-eye.z)/min(d.z,-1e-4),px=2.*tanf/res.y;vec2 p=(eye+d*t).xy,h=normalize(d.xy);float l1=0.,l2=0.,far=smoothstep(12.,42.,t);
+  vec2 g=vec2(0);if(far<1.)g=slope(p,t*px/max(sqrt(-d.z),.05),l1)*(1.-far);
+  g+=swell(p,h,t*px/max(-d.z,1e-3),t*px,l2)*(.22+.78*far);
+  float ls=mix(l1,l2,far);vec3 n=normalize(vec3(-g,1.));
+  // 細かすぎて描けない波のきらめき。流さずに、その場で明滅させる
+  float az=atan(d.x,d.y),lt=log(max(t,1.)),gl=(texture(noi,vec3(az*9.,lt*4.6,time*.11)).r-.5)+.6*(texture(noi,vec3(az*23.+.4,lt*11.,time*.19+.5)).r-.5);
+  float c=max(dot(-d,n),0.),F=.02+.98*pow(1.-c,5.);vec3 q=reflect(d,n);q.z=abs(q.z)+.012+ls*(.55+1.5*gl*far);q.z=max(q.z,.004);
+  vec3 s=decL(texture(ev,uvOf(normalize(q))).rgb,evm)*.6+decL(texture(ev,uvOf(normalize(q+vec3(0,0,.05)))).rgb,evm)*.4;
+  vec3 up=decL(textureLod(ev,vec2(.5,.12),0.).rgb,evm);F=mix(F,min(F,.72),far*.6);
+  return mix(s*F*1.02+up*vec3(.010,.034,.040),pre,smoothstep(350.,1800.,t));}
+`;
+const SWAY=`
+// 葉と枝の揺れ。地図 sw の上半分=動く向きと大きさ、下半分=揺れるタイミング
+uniform sampler2D sw,pl,lf;uniform vec4 swr,plr,swa;uniform float two;uniform vec4 puff;
+float gust(float x){return .35+1.25*smoothstep(.36,.74,texture(noi,vec3(x-time*.013,.37,time*.021)).r);} // 海風の強弱が左から右へ渡っていく
+vec3 lay(vec2 b,vec2 l,float M){vec2 z=plr.zw-plr.xy;vec3 c=decL(texture(pl,(b-plr.xy)/z).rgb,M);if(two>0.){vec4 f=texture(lf,(l-plr.xy)/z);c=mix(c,decL(f.rgb,M),f.a);}return c;}
+vec3 sway(vec2 u,vec3 n,float vis,float el,float M){
+  vec2 q=(u-swr.xy)/(swr.zw-swr.xy);if(swa.x<=0.||vis<.004||q.x<0.||q.x>1.||q.y<0.||q.y>1.)return n;
+  float h=.5/float(textureSize(sw,0).y),y=clamp(q.y*.5,h,.5-h);vec3 a=texture(sw,vec2(q.x,y)).rgb-.5,c=texture(sw,vec2(q.x,y+.5)).rgb;if(c.z<.004)return n;
+  vec2 ph=(c.xy-.5)/.45,k,t,J=vec2(1./(6.2832*max(cos(el),.12)),-1./PI);float g=gust(u.x);
+  if(two<1.){   // 森: 木は根元を支点に横へ傾き、高い所の枝は太い枝を支点に傾く。1本の木の中では動きをそろえる
+    float x=u.x*6.2832,f=1.2*sin(3.*x+.4)+.9*sin(5.*x+2.)+.5*sin(8.*x+1.),h=1.5*texture(noi,vec3(.2,.6,time*.02)).r,e=.35+.5*g,b=swa.z*time+h;
+    k=a.xy*swa.x*e*(.74*(ph.x*cos(b)+ph.y*sin(b))+.26*(ph.x*sin(b*1.63)-ph.y*cos(b*1.63)));k.x+=a.z*swa.y*(e*sin(swa.z*.68*time+h+f)+.4*(g-.6));
+    return max(n+(decL(texture(pl,(u-k*J-plr.xy)/(plr.zw-plr.xy)).rgb,M)-decL(texture(pl,q).rgb,M))*vis,0.);}
+  float w=swa.z*time+4.*texture(noi,vec3(u*vec2(4.,2.),time*.031)).r,w2=w*1.71+2.6*texture(noi,vec3(u*vec2(7.,4.)+.4,time*.05)).r;
+  float s1=ph.x*cos(w)+ph.y*sin(w),s2=ph.x*sin(w2)-ph.y*cos(w2);
+  k=a.xy*(s1*.62+s2*.38-.55*(g-.35))*(.45+.55*g)*swa.x;
+  t=vec2(a.z*(g*.8-.3+.45*sin(w*.47+u.x*19.)*g)*swa.y,0.);   // 幹ごとのしなり
+  k+=length(a.xy)*(vec2(texture(noi,vec3(u*vec2(37.,19.),time*.21)).r,texture(noi,vec3(u*vec2(37.,19.)+.5,time*.23)).r)-.5)*g*swa.x*.7;
+  k+=t;
+  vec3 A0=lay(u,u,M),A1=lay(u-t*J,u-k*J,M);
+  return mix(max(n+(A1-A0)*vis,0.),A1,smoothstep(.9,1.,vis)*smoothstep(.1,.5,c.z));}
+`;
+const AGX=`vec3 agx(vec3 v){
+  v=mat3(.842479062253094,.0423282422610123,.0423756549057051,.0784335999999992,.878468636469772,.0784336,.0792237451477643,.0791661274605434,.879142973793104)*v;
+  v=clamp((log2(max(v,1e-10))+12.47393)/16.5,0.,1.);vec3 x=v*v,y=x*x;
+  v=15.5*y*x-40.14*y*v+31.96*y-6.868*x*v+.4298*x+.1191*v-.00232;
+  float l=dot(v,vec3(.2126,.7152,.0722));v=pow(max(v,0.),vec3(1.32));v=l*0.+mix(vec3(dot(v,vec3(.2126,.7152,.0722))),v,1.12);
+  v=mat3(1.19687900512017,-.0528968517574562,-.0529716355144438,-.0980208811401368,1.15190312990417,-.0980434501171241,-.0990297440797205,-.0989611768448433,1.15107367264116)*v;
+  return clamp(v,0.,1.);}
+`;
+// 湯気: 石から噴き上がり、天井に当たって広がり、ゆっくり降りてくる
+const STEAM=HEAD+`
+uniform sampler2D dep;uniform sampler3D noi;uniform vec4 pours[6];uniform vec3 st;uniform float haze,wind;uniform vec3 air;
+float N(vec3 p){return texture(noi,p).r;}
+float dens(vec3 p){
+  vec3 q=p-st;float top=2.25-p.z,r=length(q.xy),sum=haze*(.25+.75*smoothstep(.4,2.2,p.z));
+  float idle=.035*exp(-r*r/.03)*smoothstep(-.02,.1,q.z)*exp(-max(q.z,0.)*2.2);
+  for(int i=0;i<6;i++){float t=pours[i].x;if(t<0.||t>40.)continue;
+    float a=pours[i].y,h=2.1*(1.-exp(-t*1.25)),sw=.05*sin(p.z*5.+t*2.+a*9.);
+    float w=.13+.20*max(q.z,0.);vec2 c=q.xy-vec2(sw,sw*.7)*q.z;
+    sum+=5.5*exp(-dot(c,c)/(w*w))*smoothstep(-.06,.05,q.z)*smoothstep(h,h-.45,q.z)*exp(-t*.42)*smoothstep(0.,.25,t);
+    float s=max(t-.8,0.),R=.2+1.05*pow(s,.62),th=.12+.075*s;
+    sum+=2.6*smoothstep(R,R*.45,r)*exp(-top*top/(th*th))*(1.-exp(-s*1.6))*exp(-s*.13)/(1.+s*.12);
+  }
+  return sum+idle;
+}
+void main(){
+  vec3 d=ray(gl_FragCoord.xy*1.);float far=min(texture(dep,uvOf(d)).r*6.,5.);
+  float jit=fract(52.9829189*fract(dot(gl_FragCoord.xy,vec2(.06711056,.00583715))));
+  const int S=30;float dt=far/float(S),T=1.;vec3 L=vec3(0);
+  for(int i=0;i<S;i++){
+    float t=(float(i)+jit)*dt;vec3 p=eye+d*t;float b=dens(p);if(b<.004)continue;
+    vec3 a=vec3(0,wind*time*.0,-time*.16);
+    float w=N(p*.35+a*.3);vec3 wp=p+(w-.5)*.5;
+    float n=N(wp*.75+a)*.55+N(wp*1.7+a*1.7+.3)*.3+N(wp*4.1+a*2.6+.7)*.15;
+    b*=smoothstep(.30,.72,n)*1.9;
+    float up=smoothstep(.3,2.2,p.z);
+    // 石壁上のライン照明、背もたれ照明、炉の光
+    vec3 e=lv.x*vec3(1.,.69,.42)*(.075+.33*exp(-(pow(p.y-2.5,2.)+pow(p.z-2.15,2.))*2.2)*smoothstep(-.3,.1,p.x)*smoothstep(1.5,1.1,p.x)+.10*exp(-(p.y*p.y+pow(p.z-1.3,2.))*3.)+.05*up);
+    vec3 g=p-vec3(st.x,2.0,.62);e+=lv.y*flick*vec3(1.,.36,.09)*.055/(.12+dot(g,g))*smoothstep(2.1,1.9,p.y);
+    e+=lv.z*air*.012;
+    float k=b*dt*1.15,x=exp(-k);L+=T*(1.-x)*e;T*=x;if(T<.02)break;
+  }
+  o=vec4(L,T);
+}`;
+const MAIN=HEAD+WATER+SWAY+`
+uniform sampler2D A,B,C,fl,sm;uniform vec4 gz;uniform float gy,ff,hot,expo,heatv,ada;uniform vec4 clk;uniform vec2 hands;uniform vec3 st;uniform vec2 ssz;
+vec3 dec(vec3 v,float m){return pow(v,vec3(2.4))*m;}
+${AGX}vec3 flame(vec2 q,float f){ // q: 0..1
+  if(q.x<0.||q.x>1.||q.y<0.||q.y>1.)return vec3(0);
+  vec3 s=vec3(0);float i=floor(f),k=f-i;
+  for(int j=0;j<2;j++){float n=mod(i+float(j),144.);vec2 c=vec2(mod(n,12.),floor(n/12.));vec2 u=(c+clamp(vec2(q.x,1.-q.y),.004,.996))/12.;vec3 v=pow(texture(fl,u).rgb,vec3(2.2))*4.;s+=v*(j==0?1.-k:k);}
+  return s;}
+float line(vec2 p,float a,float r0,float r1,float w,float px){vec2 d=vec2(sin(a),cos(a));float t=dot(p,d),s=abs(dot(p,vec2(d.y,-d.x)));return smoothstep(w+px,w-px,s)*smoothstep(r0-px,r0+px,t)*smoothstep(r1+px,r1-px,t);}
+void main(){
+  vec3 d=ray(gl_FragCoord.xy);
+  // 石の上の陽炎
+  vec3 s=st-eye;float along=dot(s,d);vec3 c=eye+d*along-st;float hz=exp(-dot(c.xy,c.xy)*14.)*smoothstep(-.12,.1,c.z)*exp(-max(c.z,0.)*1.5)*heatv;
+  d=normalize(d+vec3(sin(c.z*46.-time*7.+sin(c.x*31.)*2.),0.,cos(c.x*52.+time*5.+c.z*38.))*hz*.0011);
+  vec2 u=uvOf(d);
+  vec3 a=dec(texture(A,u).rgb,mx.x),b=decL(texture(B,u).rgb,mx.y)*vec3(1.,.2,1./30.),n=decL(texture(C,u).rgb,mx.z);
+  vec3 mk=texture(ms,u).rgb;n=sway(u,n,1.-mk.b,asin(d.z),mx.z);if(mk.r>.004)n=mix(n,sea(d,n)*vec3(.92,.93,.92),mk.r);
+  float t=(gy-eye.y)/d.y;vec3 p=eye+d*t;float m=step(0.,t)*step(gz.x,p.x)*step(p.x,gz.y)*step(gz.z,p.z)*step(p.z,gz.w);
+  // 12分計の針
+  t=(clk.y-eye.y)/d.y;vec2 h=(eye+d*t).xz-clk.xz;float px=t*tanf*1.4/res.y,ink=0.,sh=0.,red=0.;
+  if(t>0.&&length(h)<clk.w){ink=max(line(h,hands.x,-.02,.088,.0036,px),smoothstep(.008+px,.008-px,length(h)));red=line(h,hands.y,-.03,.112,.0013,px);vec2 g=h+vec2(-.004,.006);sh=max(line(g,hands.x,-.02,.088,.004,px*3.),line(g,hands.y,-.03,.112,.002,px*3.))*.45;}
+  b*=m>0.?vec3(.22):vec3(1.,1.25,2.6)*ada;vec3 col=a*lv.x+b*lv.y*flick+n*lv.z;
+  col*=1.-sh;col=mix(col,col*.03,ink);col=mix(col,col*vec3(.75,.05,.03),red);
+  if(m>0.){t=(gy+.19-eye.y)/d.y;p=eye+d*t;vec2 q=vec2((p.x-st.x)/.30+.5,(p.z-.435)/.36);vec3 f=flame(q,ff)*.8+flame(vec2(1.-q.x*.92,q.y*1.12),ff+61.)*.5;col+=f*vec3(1.,.55,.22)*lv.y*hot;}
+  vec4 w=texture(sm,gl_FragCoord.xy/res);
+  col=col*w.a+w.rgb;
+  vec2 v=gl_FragCoord.xy/res-.5;col*=1.-dot(v,v)*.45;
+  col=agx(col*expo);
+  float g=fract(sin(dot(gl_FragCoord.xy+fract(time)*61.,vec2(12.9898,78.233)))*43758.5453);
+  o=vec4(pow(col,vec3(1.))+(g-.5)*.012,1);
+}`;
+// 屋外: 事前計算した景色に、動く海・浴槽の水・雪・体から立つ湯気を重ねる
+const OUT=HEAD+WATER+SWAY+`
+uniform sampler2D A,C;uniform vec4 tub;uniform vec3 rip[4];uniform float wz,expo,snow,body,tubf;
+${AGX}
+vec3 pano(vec3 d){vec2 u=uvOf(d);return decL(texture(A,u).rgb,mx.x)*lv.x+decL(texture(C,u).rgb,mx.z)*lv.z;}
+// 空などのなだらかな所だけ、まわりの色と混ぜて圧縮の色むらを消す
+vec3 smoothSky(vec2 u){vec3 c=texture(C,u).rgb;float a=6.2832*fract(sin(dot(gl_FragCoord.xy,vec2(12.9898,78.233)))*43758.5453),q=.35+.65*fract(sin(dot(gl_FragCoord.xy,vec2(39.346,11.135)))*24634.6345);
+  for(int i=0;i<2;i++){vec2 v=vec2(cos(a),sin(a))*q*(i==0?30.:12.)/vec2(8192.,4096.),w=vec2(-v.y*.5,v.x*2.);vec3 A1=texture(C,u+v).rgb,A2=texture(C,u-v).rgb,A3=texture(C,u+w).rgb,A4=texture(C,u-w).rgb,m=(A1+A2+A3+A4)*.25,e=max(max(abs(A1-c),abs(A2-c)),max(abs(A3-c),abs(A4-c)));
+    c=mix(c,m,smoothstep(.030,.014,max(e.r,max(e.g,e.b))));a+=1.9;}
+  return c;}
+vec2 tubSlope(vec2 p){float T=time;vec2 g=vec2(0);float l=.55,a=.0085;
+  for(int i=0;i<3;i++){float e=l*.12,z=T*(.10+.07*float(i))+float(i)*.31;vec2 q=p+vec2(.05,.03)*T*float(i+1)*.4;float c=oct(q,l,z);g+=a*vec2(oct(q+vec2(e,0),l,z)-c,oct(q+vec2(0,e),l,z)-c)/e;l*=.45;a*=.36;}
+  for(int i=0;i<4;i++){float t=rip[i].z;if(t<0.||t>9.)continue;vec2 v=p-rip[i].xy;float r=length(v)+1e-3;   // 手ですくった波紋
+    for(int k=0;k<3;k++){vec2 c=v;if(k==1)c.x=2.*(tub.y-rip[i].x)-v.x;if(k==2)c.y=2.*(tub.w-rip[i].y)-v.y;float q=length(c)+1e-3,x=q-t*.62;vec2 dr=c/q;if(k==1)dr.x=-dr.x;if(k==2)dr.y=-dr.y;g+=dr*.20*cos(x*34.)*exp(-x*x*26.)*exp(-t*.55)/(1.+q*1.6)*(k==0?1.:.5);}}
+  return g;}
+vec3 water(vec3 d){
+  float t=(wz-eye.z)/min(d.z,-1e-4);vec3 P=eye+d*t,n=normalize(vec3(-tubSlope(P.xy),1.));float c=max(dot(-d,n),0.),F=.02+.98*pow(1.-c,5.);
+  vec3 q=reflect(d,n);q.z=abs(q.z);vec3 refl=pano(normalize(q));
+  vec3 f=refract(d,n,1./1.33),lo=vec3(tub.x,tub.z,-.60),hi=vec3(tub.y,tub.w,wz),k=(mix(lo,hi,step(0.,f))-P)/(f+sign(f)*1e-5+1e-7);float s=max(min(k.x,min(k.y,k.z)),0.);
+  vec3 Q=P+f*s,b=pano(normalize(Q-eye));
+  float ca=texture(noi,vec3(Q.xy*1.25+Q.z*.6,time*.05)).r+texture(noi,vec3(Q.yx*1.7-Q.z*.5+.4,-time*.04)).r;ca=pow(1.-abs(ca-1.)*1.7,6.);   // 底で揺れる光の網
+  b*=exp(-s*vec3(.42,.17,.12))*(.95+max(ca,0.)*.6);
+  return mix(b+refl*vec3(.0,.006,.007),refl,F);}
+float flakes(vec3 d){
+  float az=atan(d.x,d.y)/(2.*PI)+.5,el=d.z/max(length(d.xy),.12),s=0.;
+  for(int i=0;i<6;i++){float r=1.3+float(i)*1.25,N=floor(r*13.);vec2 p=vec2(az*N+.25*sin(time*.35+float(i)*2.+el*1.5),el*N/6.2832+time*(.62+.07*float(i))*N/6.2832/r+float(i)*7.3);
+    vec2 c=floor(p),f=p-c;c.x=mod(c.x,N);vec3 h=fract(sin(vec3(dot(c,vec2(127.1,311.7)),dot(c,vec2(269.5,183.3)),dot(c,vec2(419.2,371.9)))+float(i))*43758.5453);
+    float sz=N/6.2832/r*(.011+.012*h.z);s+=step(.45,h.z)*smoothstep(sz,sz*.25,length(f-.2-.6*h.xy))*(.75-.06*float(i));}
+  return min(s,1.)*smoothstep(3.5,1.6,abs(el));}
+// 枝から落ちる雪: 塊がほどけながら落ち、粉になって風に流れる
+float powder(vec3 d,float el){
+  if(puff.z<0.||puff.z>7.)return 0.;float t=puff.z,az=atan(d.x,d.y)/6.2832+.5-puff.x;az-=floor(az+.5);
+  float e0=(.5-puff.y)*PI,f=.085*t*t/(1.+.42*t),x=az*6.2832*cos(el)-.004*t*t*.35,y=el-e0,wd=.017+.0100*t;if(abs(x)>wd*4.||y>.05||y<-f-.08)return 0.;
+  float k=(y+f)/(f*.85+.012),v=texture(noi,vec3(x*9.+puff.w,y*3.2+t*.17,t*.09)).r*.6+texture(noi,vec3(x*31.,y*9.+t*.5,t*.2+puff.w)).r*.4;
+  float b=exp(-x*x/(wd*wd*(1.+.8*clamp(k,0.,1.))))*smoothstep(-.18,.12,k)*smoothstep(1.25,.25,k);
+  return clamp(b*smoothstep(.30,.62,v)*2.3*smoothstep(0.,.12,t)*exp(-t*.34)*smoothstep(7.,5.,t),0.,.92);}
+// 鉢植え: 葉を1枚ずつ動かして描いた96コマ(8秒でひとめぐり)を、植物を除いた背景に重ねる
+uniform sampler2D pA,pC;uniform vec4 pot;uniform vec2 pfr;
+vec4 cell(sampler2D s,vec2 q,float i){vec2 z=vec2(textureSize(s,0))/vec2(12.,9.);return texture(s,(vec2(mod(i,12.),floor(i/12.))+clamp(q,.5/z,1.-.5/z))/vec2(12.,9.));}
+vec4 leaves(vec2 q,float i){vec4 a=cell(pA,q,i),c=cell(pC,q,i);return vec4((decL(a.rgb,mx.x)*lv.x+decL(c.rgb,mx.z)*lv.z)*c.a,c.a);}
+void main(){
+  vec3 d=ray(gl_FragCoord.xy);
+  vec2 u=uvOf(d);vec3 col=decL(texture(A,u).rgb,mx.x)*lv.x,n=decL(d.z>.02?smoothSky(u):texture(C,u).rgb,mx.z),m=texture(ms,u).rgb;float el=asin(d.z);
+  vec2 pq=(u-pot.xy)/(pot.zw-pot.xy);bool ip=pot.z>0.&&all(greaterThan(pq,vec2(0)))&&all(lessThan(pq,vec2(1)));
+  if(ip){vec4 c=cell(pC,pq,96.);col=mix(col,decL(cell(pA,pq,96.).rgb,mx.x)*lv.x,c.a);n=mix(n,decL(c.rgb,mx.z),c.a);if(u.y<pfr.y)m.b*=1.-c.a;}
+  n=sway(u,n,1.-m.b,el,mx.z);
+  if(m.x>.004)n=mix(n,sea(d,n),m.x);
+  col+=n*lv.z;
+  if(ip){float i=floor(pfr.x);vec4 f=mix(leaves(pq,i),leaves(pq,mod(i+1.,96.)),pfr.x-i);col=col*(1.-f.a)+f.rgb;}
+  if(m.y>.004)col=mix(col,water(d),m.y);
+  vec3 am=decL(textureLod(C,vec2(.5,.15),0.).rgb,mx.z)*lv.z;
+  if(snow>0.)col=mix(col,am*2.1,powder(d,el)*(1.-m.b));
+  if(snow>0.)col=mix(col,am*1.25+vec3(.02)*lv.x,flakes(d)*snow);
+  if(body>0.){float w=texture(noi,vec3(d.xy*.42,d.z*.30-time*.035)).r*.6+texture(noi,vec3(d.xy*1.1+.3,d.z*.8-time*.085)).r*.4;col=mix(col,am*.9+vec3(.05,.03,.018)*lv.x,smoothstep(.52,.80,w)*smoothstep(.25,-.65,d.z)*body);}
+  vec2 v=gl_FragCoord.xy/res-.5;col*=1.-dot(v,v)*.45;col=agx(col*expo);
+  float g=fract(sin(dot(gl_FragCoord.xy+fract(time)*61.,vec2(12.9898,78.233)))*43758.5453);o=vec4(col+(g-.5)*.012,1);
+}`;
+const prog=fs=>{const p=gl.createProgram();for(const [t,s] of [[gl.VERTEX_SHADER,VS],[gl.FRAGMENT_SHADER,fs]]){const h=gl.createShader(t);gl.shaderSource(h,s);gl.compileShader(h);if(!gl.getShaderParameter(h,gl.COMPILE_STATUS))throw Error(gl.getShaderInfoLog(h));gl.attachShader(p,h)}gl.linkProgram(p);const u={};return {p,u:n=>u[n]??=gl.getUniformLocation(p,n)}};
+let PS,PM,PO,blk,envT,fb,ft,noise,W,H,SW,SH,Q=1;
+const tex=(src,wrap,al)=>{const t=gl.createTexture();gl.bindTexture(gl.TEXTURE_2D,t);gl.texImage2D(gl.TEXTURE_2D,0,al?gl.RGBA8:gl.RGB8,al?gl.RGBA:gl.RGB,gl.UNSIGNED_BYTE,src);for(const k of[gl.TEXTURE_MIN_FILTER,gl.TEXTURE_MAG_FILTER])gl.texParameteri(gl.TEXTURE_2D,k,gl.LINEAR);gl.texParameteri(gl.TEXTURE_2D,gl.TEXTURE_WRAP_S,wrap?gl.REPEAT:gl.CLAMP_TO_EDGE);gl.texParameteri(gl.TEXTURE_2D,gl.TEXTURE_WRAP_T,gl.CLAMP_TO_EDGE);return t};
+function setup(){
+  gl.getExtension('EXT_color_buffer_float');gl.getExtension('EXT_color_buffer_half_float');
+  PS=prog(STEAM);PM=prog(MAIN);PO=prog(OUT);blk=gl.createTexture();gl.bindTexture(gl.TEXTURE_2D,blk);gl.texImage2D(gl.TEXTURE_2D,0,gl.RGB8,1,1,0,gl.RGB,gl.UNSIGNED_BYTE,new Uint8Array(4));gl.texParameteri(gl.TEXTURE_2D,gl.TEXTURE_MIN_FILTER,gl.NEAREST);gl.bindVertexArray(gl.createVertexArray());
+  const n=64,a=new Float32Array(n**3),out=new Uint8Array(n**3);let amp=1,mi=9,ma=-9;   // 継ぎ目のない3次元ノイズ
+  for(const g of[4,8,16]){const r=Float32Array.from({length:g**3},R),L=(i,j,k)=>r[(i%g)+(j%g)*g+(k%g)*g*g];
+    for(let k=0,q=0;k<n;k++)for(let j=0;j<n;j++)for(let i=0;i<n;i++,q++){const x=i*g/n,y=j*g/n,z=k*g/n,X=x|0,Y=y|0,Z=z|0,f=v=>v*v*(3-2*v),u=f(x-X),v=f(y-Y),w=f(z-Z),m=(p,q,t)=>p+(q-p)*t;
+      a[q]+=amp*m(m(m(L(X,Y,Z),L(X+1,Y,Z),u),m(L(X,Y+1,Z),L(X+1,Y+1,Z),u),v),m(m(L(X,Y,Z+1),L(X+1,Y,Z+1),u),m(L(X,Y+1,Z+1),L(X+1,Y+1,Z+1),u),v),w)}amp*=.5}
+  for(const v of a){if(v<mi)mi=v;if(v>ma)ma=v}for(let i=0;i<a.length;i++)out[i]=255*(a[i]-mi)/(ma-mi);
+  noise=gl.createTexture();gl.bindTexture(gl.TEXTURE_3D,noise);gl.pixelStorei(gl.UNPACK_ALIGNMENT,1);gl.texImage3D(gl.TEXTURE_3D,0,gl.R8,n,n,n,0,gl.RED,gl.UNSIGNED_BYTE,out);for(const k of[gl.TEXTURE_MIN_FILTER,gl.TEXTURE_MAG_FILTER])gl.texParameteri(gl.TEXTURE_3D,k,gl.LINEAR);
+  fb=gl.createFramebuffer();ft=gl.createTexture();resize();
+}
+function resize(){
+  const d=Math.min(devicePixelRatio||1,2)*Q;W=cv.width=Math.max(2,innerWidth*d|0);H=cv.height=Math.max(2,innerHeight*d|0);const k=Math.min(.5,620/Math.max(W,H));SW=Math.max(2,W*k|0);SH=Math.max(2,H*k|0);
+  gl.bindTexture(gl.TEXTURE_2D,ft);const hf=gl.getExtension('EXT_color_buffer_float')||gl.getExtension('EXT_color_buffer_half_float');
+  gl.texImage2D(gl.TEXTURE_2D,0,hf?gl.RGBA16F:gl.RGBA8,SW,SH,0,gl.RGBA,hf?gl.HALF_FLOAT:gl.UNSIGNED_BYTE,null);for(const k of[gl.TEXTURE_MIN_FILTER,gl.TEXTURE_MAG_FILTER])gl.texParameteri(gl.TEXTURE_2D,k,gl.LINEAR);for(const k of[gl.TEXTURE_WRAP_S,gl.TEXTURE_WRAP_T])gl.texParameteri(gl.TEXTURE_2D,k,gl.CLAMP_TO_EDGE);
+  gl.bindFramebuffer(gl.FRAMEBUFFER,fb);gl.framebufferTexture2D(gl.FRAMEBUFFER,gl.COLOR_ATTACHMENT0,gl.TEXTURE_2D,ft,0);gl.bindFramebuffer(gl.FRAMEBUFFER,null);
+}
+addEventListener('resize',()=>PM&&resize());
+
+/* ---------- 読み込み ---------- */
+const cache={},names={low:'下段',top:'上段',left:'左の席',cold:'水風呂',rest:'外気浴'};let flameT;
+const kind=k=>k==='cold'||k==='rest'?k:'sauna';
+const views={sea:{name:'夕暮れの海',file:'SEA',k:.9,out:1.25,air:[1,.45,.22]},forest:{name:'冬の森',file:'NIGHT',k:.55,out:1.5,air:[.25,.5,1]}};   // 景色(光を足し算で差し替える)
+let view='sea';try{const v=localStorage.getItem('sauna-view');if(views[v])view=v}catch{}
+const pic=async u=>{const r=await fetch('data/'+u);if(!r.ok)throw Error(u);return createImageBitmap(await r.blob(),{premultiplyAlpha:'none',colorSpaceConversion:'none'})};
+const passes=(k,w)=>kind(k)==='sauna'?['LAMP','FIRE',views[w].file]:['LAMP'+views[w].file,null,views[w].file];
+const drop=t=>t&&gl.deleteTexture(t),use=(b,w,al)=>{if(!b)return null;const t=tex(b,w,al);b.close();return t};
+// 席 k の画像をそろえる。すでに持っている分は読み直さない
+async function loadSeat(k,res,onp){
+  const S=cache[k]??={t:null},w=view,P=passes(k,w),old=S.t,same=i=>old&&S.res===res&&S.p[i]===P[i];let n=0;
+  const mask=res!=='1k'&&(w==='sea'||kind(k)!=='sauna')&&S.mv!==w,F=views[w].file,sk=w+res,sn=res!=='1k'&&S.sv!==sk,sy=sn&&M.seats[k].sway?.[F],opt=u=>pic(u).catch(()=>null),job=[...P.map((p,i)=>same(i)||!p?null:pic(`${k}_${p}_${res}.webp`)),kind(k)==='sauna'&&!S.z?pic(`${k}_z.png`):null,mask?opt(`${k}_${F}_m.webp`):null,sy?opt(w==='sea'?`${k}_${F}_w.webp`:`env_${F}_w.webp`):null,sy?opt(w==='sea'?`${k}_${F}_b_${res}.webp`:`env_${F}_p.webp`):null,sy&&w==='sea'?opt(`${k}_${F}_l_${res}.webp`):null,...['LAMP',''].map(n=>sn&&M.seats[k].pot?.[F]?opt(`${k}_${n}${F}_pot_${res}.webp`):null)];
+  const L=await Promise.all(job.map(p=>Promise.resolve(p).then(v=>{onp?.(++n/job.length);return v})));
+  if(S.t!==old||w!==view){   // 読み込み中に席や景色が変わったら捨てて、まだ必要なら読み直す
+    L.forEach(b=>b?.close());if(res!=='1k'&&seat!==k||S.t&&S.v===view&&S.res===res)return;return loadSeat(k,res)}
+  S.t=P.map((p,i)=>same(i)?old[i]:use(L[i],1));old?.forEach(t=>S.t.includes(t)||drop(t));
+  if(L[3])S.z=use(L[3],1);if(S.mv!==w){drop(S.m);S.m=use(L[4],1);S.mv=L[4]?w:null}
+  if(sn){[S.w,S.g,S.l,S.pa,S.pc].forEach(drop);S.pa=use(L[8],0,1);S.pc=use(L[9],0,1);S.w=use(L[5],1);S.g=use(L[6],1);S.l=use(L[7],1,1);S.sv=sk;S.sf=0}
+  S.res=res;S.p=P;S.v=w;
+}
+const best=k=>{const mem=navigator.deviceMemory||8,touch=matchMedia('(pointer:coarse)').matches;return M.seats[k].hi&&gl.getParameter(gl.MAX_TEXTURE_SIZE)>=8192&&!touch&&mem>=8?'8k':'4k'};
+const mark=(id,k)=>document.querySelectorAll(id+' button').forEach(b=>b.setAttribute('aria-pressed',b.dataset.k===k)),wait=ms=>new Promise(r=>setTimeout(r,ms));
+const env=async()=>{if(!envT&&view==='sea')envT=tex(await pic('env_SEA_1k.webp'),1)};
+let turn=0,goal;   // goal: 移動先の席(移動中に景色を変えても行き先を忘れない)
+async function sit(k,quiet){
+  goal=k;const me=++turn,move=seat!==k,far=kind(k)!==kind(seat||k);mark('#seats',k);
+  if(move&&!quiet)$('fade').classList.add('on');
+  try{
+    await Promise.all([cache[k]?.t&&cache[k].v===view?0:loadSeat(k,'1k'),env(),move&&!quiet?wait(360):0]);if(me!==turn)return;
+    seat=k;
+    if(far){[yaw,pit]={sauna:[.2,-.12],cold:[-.12,-.16],rest:[-.10,-.06]}[kind(k)];vy=vp=0;timerReset()}
+    for(const e of document.querySelectorAll('[data-in]'))e.hidden=e.dataset.in!==kind(k);
+    if(ac){place();mixer()}
+  }finally{if(me===turn)$('fade').classList.remove('on')}
+  if(!quiet&&move)say({top:'上段に移りました。ここがいちばん熱い席です',low:'下段に移りました',left:'左の席に移りました',cold:'水風呂に移りました',rest:'外気浴に移りました'}[k]);
+  for(const j in cache)if(j!==k&&cache[j].t&&cache[j].res!=='1k'){const S=cache[j];S.t.forEach(drop);[S.m,S.w,S.g,S.l,S.pa,S.pc].forEach(drop);S.t=S.m=S.mv=S.w=S.g=S.l=S.pa=S.pc=S.sv=null}   // 離れた席の大きな画像は手放す
+  if(cache[k].res==='1k')await loadSeat(k,best(k),quiet?p=>$('load').firstChild.style.width=p*100+'%':null);
+}
+async function look(w){
+  if(w===view)return;view=w;mark('#views',w);try{localStorage.setItem('sauna-view',w)}catch{}
+  if(goal!==seat)return sit(goal);
+  const me=++turn;
+  if(ac)mixer();$('fade').classList.add('on');
+  try{await env();await Promise.all([loadSeat(seat,cache[seat].res==='1k'?'1k':cache[seat].res),wait(360)])}finally{if(me===turn)$('fade').classList.remove('on')}
+  if(me===turn&&cache[seat].res==='1k')await loadSeat(seat,best(seat));
+}
+
+/* ---------- 音 ---------- */
+let ac,mas,wet,buf,stoveP,stoveG,winP,seaG,windG,lapG,beds;
+// 場所と景色に合わせて、薪・窓越しの波・屋外の波・風・浴槽の水音の大きさを切り替える
+function mixer(){const K=kind(seat),i=K==='sauna',w=view==='sea',to=(n,v)=>n.gain.setTargetAtTime(v,ac.currentTime,.5);to(stoveG,i?1:0);to(winP.g,i&&w?1:0);to(seaG,!i&&w?1:0);to(windG,!i&&!w?1:0);to(lapG,K==='cold'?1:0)}
+function audio(){
+  const C=window.AudioContext||window.webkitAudioContext;if(!C||ac){ac?.resume();return}
+  ac=new C();mas=ac.createGain();mas.gain.value=0;const cp=ac.createDynamicsCompressor();mas.connect(cp).connect(ac.destination);
+  buf=ac.createBuffer(1,ac.sampleRate*4,ac.sampleRate);const d=buf.getChannelData(0);for(let i=0;i<d.length;i++)d[i]=R()*2-1;
+  const ir=ac.createBuffer(2,ac.sampleRate*.35,ac.sampleRate);for(let c=0;c<2;c++){const e=ir.getChannelData(c);let y=0;for(let i=0;i<e.length;i++){const t=i/ac.sampleRate;y+=.35*((R()*2-1)-y);e[i]=y*Math.exp(-t*17)}}
+  const rv=ac.createConvolver();rv.buffer=ir;wet=ac.createGain();wet.gain.value=.5;wet.connect(rv).connect(mas);
+  stoveP=ac.createPanner();stoveP.panningModel='HRTF';stoveP.refDistance=1;stoveP.rolloffFactor=.8;stoveG=ac.createGain();stoveP.connect(stoveG);stoveG.connect(mas);stoveG.connect(wet);
+  const P=[M.stones[0],M.stones[1],.7];stoveP.positionX.value=P[0];stoveP.positionY.value=P[2];stoveP.positionZ.value=-P[1];
+  const bed=(type,f,q,v,rate,dep,to)=>{const s=ac.createBufferSource(),b=ac.createBiquadFilter(),g=ac.createGain(),o=ac.createOscillator(),k=ac.createGain();s.buffer=buf;s.loop=true;b.type=type;b.frequency.value=f;b.Q.value=q;g.gain.value=v;o.frequency.value=rate;k.gain.value=dep;o.connect(k).connect(g.gain);s.connect(b).connect(g).connect(to);s.start(0,R()*4);o.start();return g};
+  beds=[bed('lowpass',150,.6,1.3,.31,.45,stoveP),bed('bandpass',480,.6,.09,.9,.04,stoveP),bed('lowpass',90,.5,.25,.09,.1,stoveG)];
+  const wp=ac.createPanner();wp.panningModel='HRTF';wp.rolloffFactor=.5;wp.positionX.value=-.85;wp.positionY.value=1.45;wp.positionZ.value=-3;winP={g:ac.createGain()};winP.g.gain.value=0;winP.g.connect(wp).connect(mas);
+  bed('lowpass',420,.4,.22,.11,.17,winP.g);bed('lowpass',900,.4,.07,.083,.06,winP.g);
+  const bus=(x=0)=>{const g=ac.createGain(),q=ac.createStereoPanner();q.pan.value=x;g.gain.value=0;g.connect(q).connect(mas);return g};seaG=bus();windG=bus();lapG=bus();
+  const side=(g,x)=>{const q=ac.createStereoPanner();q.pan.value=x;q.connect(g);return q};
+  for(const [x,a,b] of[[-.7,.093,.071],[.6,.079,.107],[.05,.061,.13]]){bed('lowpass',380,.3,.30,a,.24,side(seaG,x));bed('bandpass',1500,.35,.055,b,.05,side(seaG,x))}
+  bed('bandpass',260,.7,.22,.06,.16,side(windG,-.5));bed('bandpass',420,.9,.12,.043,.10,side(windG,.6));
+  bed('lowpass',300,.5,.05,.23,.04,side(lapG,-.3));mixer();place();mas.gain.setTargetAtTime($('vol').value/100,ac.currentTime,.8);
+}
+function place(){const e=M.seats[seat].eye,l=ac.listener;if(l.positionX){l.positionX.value=e[0];l.positionY.value=e[2];l.positionZ.value=-e[1]}else l.setPosition(e[0],e[2],-e[1])}
+function hit(type,f0,f1,v,a,len,q=.7,to=stoveP,at=0){if(!ac)return;const t=ac.currentTime+at,s=ac.createBufferSource(),b=ac.createBiquadFilter(),g=ac.createGain();s.buffer=buf;s.loop=true;b.type=type;b.Q.value=q;b.frequency.setValueAtTime(f0,t);b.frequency.exponentialRampToValueAtTime(f1,t+len);g.gain.setValueAtTime(.0001,t);g.gain.exponentialRampToValueAtTime(v,t+a);g.gain.exponentialRampToValueAtTime(.0001,t+len);s.connect(b).connect(g).connect(to);s.start(t,R()*3);s.stop(t+len+.05)}
+function bell(){if(!ac)return;const t=ac.currentTime;[523,1046,1570].forEach((f,i)=>{const o=ac.createOscillator(),g=ac.createGain();o.frequency.value=f;g.gain.setValueAtTime(.14/(i+1),t);g.gain.exponentialRampToValueAtTime(.0001,t+3.5-i*.8);o.connect(g).connect(mas);g.connect(wet);o.start(t);o.stop(t+3.6)})}
+let nextC=0;
+function crackle(now){if(!ac||now<nextC||kind(seat)!=='sauna')return;const n=R()<.25?3+R()*5|0:1;for(let i=0;i<n;i++)hit('bandpass',700+R()*4200,500,.25+R()*R()*2.2,.0015,.02+R()*.06,1.6,stoveP,i*(.02+R()*.07));nextC=now+(120+R()*1500)/Math.max(.4,$('fire').value/100)}
+
+/* ---------- 操作 ---------- */
+let sayT;const say=t=>{$('say').textContent=t;$('say').style.opacity=1;clearTimeout(sayT);sayT=setTimeout(()=>$('say').style.opacity=0,4500)};
+const pours=[];let haze=0,push=0,heat=0,clockEnd=0;
+$('pour').onclick=()=>{pours.unshift({t:0,a:R()});pours.length=Math.min(6,pours.length);
+  hit('lowpass',900,300,.5,.02,.5);[0,.35,.8].forEach(d=>{hit('highpass',1500,5200,1.5,.05,4.5-d,.5,stoveP,.12+d);hit('bandpass',800,260,.9,.03,1.3,.8,stoveP,.12+d)});
+  $('pour').disabled=true;setTimeout(()=>$('pour').disabled=false,2200);if(pours.filter(p=>p.t<40).length>2)say('だいぶ熱くなってきました')};
+$('fan').onclick=()=>{push=1;hit('bandpass',180,620,2.4,.35,1.1,.9,mas);hit('lowpass',500,140,1.2,.3,1.3,.6,mas);if(!pours.some(p=>p.t<20))say('ロウリュの後に送ると、もっと熱く感じられます')};
+const plan={sauna:[12,'そろそろ出て休憩しましょう'],cold:[1,'そろそろ上がりましょう'],rest:[10,'気がすむまで休んだら、もう1セットどうぞ']};
+function timerReset(){clockEnd=0;$('time').textContent=plan[kind(seat)][0]+'分計る'}
+$('timer').onclick=()=>{if(clockEnd)return timerReset();const n=plan[kind(seat)][0];clockEnd=Date.now()+n*6e4;say(n+'分たったら鐘が鳴ります')};
+const rips=[];let breathing=0;
+// 水音の正体は水中の泡の振動。泡1つを「少し高くなりながら消える澄んだ音」で鳴らし、たくさん重ねる
+function bubble(c,to,t,f,v,dec){const o=c.createOscillator(),g=c.createGain(),e=t+dec*5;o.frequency.setValueAtTime(f,t);o.frequency.exponentialRampToValueAtTime(f*(1.12+R()*.5),e);g.gain.setValueAtTime(0,t);g.gain.linearRampToValueAtTime(v,t+Math.max(.0025,1.2/f));g.gain.setTargetAtTime(0,t+Math.max(.0025,1.2/f),dec);o.connect(g).connect(to);o.start(t);o.stop(e+.05)}
+function swash(c,to,t,f,q,v,rise,fall,noise){const s=c.createBufferSource(),b=c.createBiquadFilter(),g=c.createGain();s.buffer=noise;s.loop=true;b.type='lowpass';b.frequency.setValueAtTime(f*.6,t);b.frequency.linearRampToValueAtTime(f,t+rise);b.frequency.linearRampToValueAtTime(f*.5,t+rise+fall);b.Q.value=q;g.gain.setValueAtTime(0,t);g.gain.linearRampToValueAtTime(v,t+rise);g.gain.setTargetAtTime(0,t+rise,fall/3);s.connect(b).connect(g).connect(to);s.start(t,R()*3);s.stop(t+rise+fall*2)}
+function scoop(c,to,t,noise){   // すくい上げる→手からこぼれる→しずくが落ちる
+  const side=[-.45,-.15,.15,.45].map(x=>{const p=c.createStereoPanner();p.pan.value=x;p.connect(to);return p}),any=()=>side[R()*4|0];
+  swash(c,to,t,520,.4,.16,.22,.5,noise);for(let i=0;i<7;i++)bubble(c,any(),t+.08+R()*.45,170+R()*260,.10+R()*.08,.035+R()*.03);
+  swash(c,to,t+.5,1500,.3,.048,.3,1.1,noise);
+  for(let i=0;i<95;i++){const f=420*Math.pow(8,R()**1.25);bubble(c,any(),t+.5+1.5*R()**1.35,f,(.05+R()*.07)*Math.pow(420/f,.45),.008+R()*9/f+.004)}
+  for(let i=0;i<5;i++){const a=t+1.75+i*.26+R()*.2,f=620+R()*900;bubble(c,any(),a,f,.10-.012*i,.028+R()*.02);bubble(c,any(),a+.045,f*1.5,.035,.018)}
+}
+$('splash').onclick=()=>{rips.unshift({x:3.3+(R()-.5)*.5,y:3.62+(R()-.5)*.3,t:0});rips.length=Math.min(4,rips.length);if(ac)scoop(ac,mas,ac.currentTime+.02,buf)};
+let nextL=0;   // 浴槽のふちで、ときどき小さく鳴る水音
+function lapping(now){if(!ac||now<nextL||kind(seat)!=='cold')return;const t=ac.currentTime+.02;for(let i=0,n=2+R()*4|0;i<n;i++)bubble(ac,lapG,t+R()*.5,210+R()*420,.022+R()*.03,.03+R()*.03);nextL=now+1400+R()*3200}
+$('breath').onclick=async()=>{const me=breathing=breathing?0:Date.now();if(!me)return;
+  for(let i=0;i<3&&breathing===me;i++){say('ゆっくり吸って……');hit('bandpass',500,1100,.10,2.6,3.6,.6,mas);await wait(4200);if(breathing!==me||kind(seat)!=='rest')break;say('ゆっくり吐いて……');hit('bandpass',900,320,.13,1.2,5.4,.6,mas);await wait(6200);if(kind(seat)!=='rest')break}
+  if(breathing===me)breathing=0};
+$('vol').oninput=()=>ac&&mas.gain.setTargetAtTime($('vol').value/100,ac.currentTime,.1);
+$('full').onclick=async()=>{try{document.fullscreenElement?await document.exitFullscreen():await document.documentElement.requestFullscreen()}catch{say('この画面では全画面にできません')}};
+const ptr=new Map();let pinch=0;
+cv.onpointerdown=e=>{ptr.set(e.pointerId,[e.clientX,e.clientY]);cv.setPointerCapture(e.pointerId);pinch=0};
+cv.onpointermove=e=>{const p=ptr.get(e.pointerId);if(!p)return;const k=fov*Math.PI/180/innerHeight;
+  if(ptr.size===1){vy=-(e.clientX-p[0])*k;vp=(e.clientY-p[1])*k;yaw+=vy;pit+=vp}
+  ptr.set(e.pointerId,[e.clientX,e.clientY]);
+  if(ptr.size===2){const [a,b]=[...ptr.values()],l=Math.hypot(a[0]-b[0],a[1]-b[1]);if(pinch)fov=clamp(fov*pinch/l,35,95);pinch=l}};
+cv.onpointerup=cv.onpointercancel=e=>{ptr.delete(e.pointerId);pinch=0};
+cv.addEventListener('wheel',e=>{e.preventDefault();fov=clamp(fov*Math.exp(e.deltaY*.001),35,95)},{passive:false});
+const keys=new Set();cv.onkeydown=e=>{if(e.key.startsWith('Arrow')){keys.add(e.key);e.preventDefault()}};cv.onkeyup=e=>keys.delete(e.key);cv.onblur=()=>keys.clear();
+let idleT;const wake=()=>{document.body.classList.remove('idle');clearTimeout(idleT);if(entered)idleT=setTimeout(()=>document.body.classList.add('idle'),6000)};
+for(const e of['pointermove','pointerdown','keydown'])addEventListener(e,wake);
+$('enter').onclick=()=>{audio();entered=true;$('gate').hidden=true;$('bar').hidden=false;cv.focus({preventScroll:true});say('ドラッグすると、まわりを見渡せます');wake()};
+
+/* ---------- 枝から落ちる雪 ---------- */
+const puf={t:-1,next:9,x:0,y:0,s:0,v:''};
+function drift(t,X){   // 見えている範囲の枝を優先して選ぶ
+  const a=X.puffs||[],h=fov*Math.PI/360,w=h*Math.min(1.6,W/H),see=a.filter(([x,y])=>{let k=(x-.5)*2*Math.PI-yaw;k-=Math.round(k/2/Math.PI)*2*Math.PI;return Math.abs(k)<w&&Math.abs((.5-y)*Math.PI-pit)<h}),L=see.length?see:a;puf.next=t+12+R()*16;if(!L.length)return;
+  [puf.x,puf.y]=L[R()*L.length|0];puf.t=0;puf.s=R();puf.v=view+seat}
+
+/* ---------- 描画 ---------- */
+let last=0,t0=performance.now(),lam=0,fir=0,slow=0;const mix=(a,b,k)=>a+(b-a)*k;
+const bind=(u,p,n,t,k=gl.TEXTURE_2D)=>{gl.activeTexture(gl.TEXTURE0+u);gl.bindTexture(k,t);gl.uniform1i(p.u(n),u)};
+function frame(now){
+  requestAnimationFrame(frame);const S=cache[seat];if(!S?.t||!flameT)return;
+  const raw=(now-last)/1000,dt=Math.min(.05,raw),t=(now-t0)/1000;last=now;
+  if(entered&&raw<.3){slow=mix(slow,raw,.03);if(slow>.036&&Q>.5){Q*=.82;slow=.02;resize()}}   // 重い環境では解像度を下げる
+  for(const p of pours)p.t+=dt;if(entered){crackle(now);lapping(now)}
+  const act=pours.reduce((s,p)=>s+Math.exp(-p.t*.07)*(1-Math.exp(-p.t*.35)),0);haze=mix(haze,Math.min(.5,act*.13),dt*.5);push*=Math.exp(-dt*1.6);heat=mix(heat,Math.min(1,act*.6+push*.4),dt);
+  const kx=(keys.has('ArrowRight')-keys.has('ArrowLeft'))*dt*1.1,ky=(keys.has('ArrowUp')-keys.has('ArrowDown'))*dt*.8;yaw+=kx;pit+=ky;
+  if(!ptr.size&&!calm.matches){yaw+=vy;pit+=vp;const f=Math.exp(-dt*6);vy*=f;vp*=f}pit=clamp(pit,-1.35,1.35);
+  const br=calm.matches?0:1,Y=yaw+br*Math.sin(t*.21)*.004,Pt=pit+br*Math.sin(t*1.15)*.0022;
+  const cy=Math.cos(Y),sy=Math.sin(Y),cp=Math.cos(Pt),sp=Math.sin(Pt),f=[sy*cp,cy*cp,sp],r=[cy,-sy,0],u=[-sy*sp,-cy*sp,cp];
+  if(ac){const l=ac.listener;if(l.forwardX){l.forwardX.value=f[0];l.forwardY.value=f[2];l.forwardZ.value=-f[1];l.upX.value=u[0];l.upY.value=u[2];l.upZ.value=-u[1]}else l.setOrientation(f[0],f[2],-f[1],u[0],u[2],-u[1])}
+  lam=mix(lam,$('lamp').value/100,dt*2.5);fir=mix(fir,$('fire').value/100,dt*2);
+  const ff=calm.matches?20:t*30%144,i=ff|0,fk=mix(M.flick[i],M.flick[(i+1)%144],ff-i),flick=.55+.45*Math.pow(fk,1.2),X=M.seats[seat],D=Date.now()/1000,inside=kind(seat)==='sauna';
+  const com=P=>{gl.useProgram(P.p);gl.uniform3fv(P.u('eye'),X.eye);gl.uniform3f(P.u('mx'),X.max[S.p[0]],X.max.FIRE||1,X.max[S.p[2]]);gl.uniform3f(P.u('lv'),inside?lam:lam*1.7,fir*FIREK,inside?views[S.v].k:views[S.v].out);gl.uniformMatrix3fv(P.u('cam'),false,[...r,...u,-f[0],-f[1],-f[2]]);const asp=W/H;gl.uniform1f(P.u('tanf'),Math.tan(fov*Math.PI/360)*(asp<1?1.15:1));gl.uniform1f(P.u('time'),t);gl.uniform1f(P.u('flick'),flick);gl.uniform3f(P.u('st'),M.stones[0],M.stones[1],M.stones[2]+.02)};
+  const water=P=>{bind(5,P,'ms',S.m||blk);bind(6,P,'ev',envT||blk);bind(7,P,'noi',noise,gl.TEXTURE_3D);gl.uniform1f(P.u('evm'),6);gl.uniform1f(P.u('seaZ'),-1.7)};
+  // 揺れ: 海はヤシがしっかり、森は木が根元からゆったり傾く。揺れの地図がまだ無いときは止めておく
+  const on=S.w&&S.sv===S.v+S.res&&S.g&&(S.v!=='sea'||S.l)&&(inside||S.m),sea=S.v==='sea';if(on)S.sf=mix(S.sf,1,dt*.8);
+  if(puf.t>=0&&(puf.t+=dt)>7)puf.t=-1;if(on&&!inside&&!sea&&!calm.matches&&entered&&t>puf.next)drift(t,X);
+  const sways=P=>{bind(8,P,'sw',S.w||blk);bind(9,P,'pl',S.g||S.t[2]);bind(10,P,'lf',S.l||blk);gl.uniform1f(P.u('two'),S.g&&S.l?1:0);const q=X.sway?.[S.p[2]]||[0,0,1,1],z=S.g?q:[0,0,1,1],k=on?S.sf*(calm.matches?.25:1):0;gl.uniform4f(P.u('swr'),...q);gl.uniform4f(P.u('plr'),...z);
+    gl.uniform4f(P.u('swa'),...(sea?[.115*k,.042*k,1.9,0]:[.0120*k,.0085*k,1.65,0]));gl.uniform4f(P.u('puff'),puf.x,puf.y,puf.v===S.v+seat?puf.t:-1,puf.s)};
+  if(!inside){
+    for(const p of rips)p.t+=dt;gl.viewport(0,0,W,H);com(PO);gl.uniform2f(PO.u('res'),W,H);bind(0,PO,'A',S.t[0]);bind(1,PO,'C',S.t[2]);water(PO);sways(PO);const pr=S.pa&&S.pc&&S.sv===S.v+S.res&&X.pot?.[S.p[2]],q8=pr||[0,0,0,0];bind(11,PO,'pA',S.pa||blk);bind(12,PO,'pC',S.pc||blk);gl.uniform4f(PO.u('pot'),q8[0]/8192,q8[1]/4096,q8[2]/8192,q8[3]/4096);gl.uniform2f(PO.u('pfr'),calm.matches?0:t*12%96,.5-Math.atan((.545-X.eye[2])/(Math.hypot(2.02-X.eye[0],-.75-X.eye[1])+.235))/Math.PI);
+    const q=new Float32Array(12).fill(-1);rips.forEach((p,i)=>q.set([p.x,p.y,p.t],i*3));gl.uniform3fv(PO.u('rip'),q);gl.uniform4f(PO.u('tub'),2.45,4.15,2.62,4.32);gl.uniform1f(PO.u('wz'),.235);
+    gl.uniform1f(PO.u('expo'),EXPO);gl.uniform1f(PO.u('snow'),S.v==='forest'&&!calm.matches?1:0);gl.uniform1f(PO.u('body'),seat==='rest'?(S.v==='forest'?.30:.10):0);gl.drawArrays(gl.TRIANGLES,0,3);return}
+  gl.bindFramebuffer(gl.FRAMEBUFFER,fb);gl.viewport(0,0,SW,SH);com(PS);gl.uniform2f(PS.u('res'),SW,SH);bind(0,PS,'dep',S.z);bind(1,PS,'noi',noise,gl.TEXTURE_3D);
+  const a=new Float32Array(24).fill(-1);pours.forEach((p,i)=>{a[i*4]=p.t;a[i*4+1]=p.a});gl.uniform4fv(PS.u('pours'),a);gl.uniform1f(PS.u('haze'),haze*(1+push*3));gl.uniform1f(PS.u('wind'),push);gl.uniform3fv(PS.u('air'),views[S.v].air);gl.drawArrays(gl.TRIANGLES,0,3);
+  gl.bindFramebuffer(gl.FRAMEBUFFER,null);gl.viewport(0,0,W,H);com(PM);gl.uniform2f(PM.u('res'),W,H);S.t.forEach((x,i)=>bind(i,PM,'ABC'[i],x));bind(3,PM,'fl',flameT);bind(4,PM,'sm',ft);water(PM);sways(PM);
+  const g=M.glass;gl.uniform4f(PM.u('gz'),g[0],g[1],g[3],g[4]);gl.uniform1f(PM.u('gy'),g[2]);gl.uniform1f(PM.u('ff'),ff);gl.uniform1f(PM.u('hot'),FLAMEK);gl.uniform1f(PM.u('expo'),EXPO);gl.uniform1f(PM.u('ada'),1.6+14*Math.max(0,1-lam)**2);gl.uniform1f(PM.u('heatv'),calm.matches?0:1+heat*2.5);gl.uniform4fv(PM.u('clk'),M.clock);gl.uniform2f(PM.u('hands'),D%720/720*Math.PI*2,D%60/60*Math.PI*2);gl.drawArrays(gl.TRIANGLES,0,3);
+}
+const FIREK=6,FLAMEK=.20,EXPO=1.45;
+setInterval(()=>{if(!clockEnd)return;const s=Math.ceil((clockEnd-Date.now())/1000);if(s<=0){const[n,m]=plan[kind(seat)];timerReset();bell();say(`${n}分たちました。${m}`)}else $('time').textContent=`あと ${s/60|0}:${String(s%60).padStart(2,'0')}`},250);
+(async()=>{
+  if(!gl)return fail('この環境では3D表示を使えません');
+  try{setup();M=await(await fetch('data/meta.json')).json();const b=await pic('flame.webp');flameT=tex(b);
+    for(const k of['low','top','left','cold','rest'])if(M.seats[k]){const e=document.createElement('button');e.textContent=names[k];e.dataset.k=k;e.onclick=()=>sit(k).catch(()=>say('この席を読み込めませんでした'));$('seats').append(e)}
+    for(const k in views){const e=document.createElement('button');e.textContent=views[k].name;e.dataset.k=k;e.onclick=()=>look(k).catch(()=>say('この景色を読み込めませんでした'));$('views').append(e)}mark('#views',view);
+    requestAnimationFrame(frame);await sit('low',true);ready=true;$('load').hidden=true;$('enter').disabled=false;$('enter').textContent='サウナに入る';document.documentElement.dataset.ready=1;
+  }catch(e){console.error(e);fail('読み込めませんでした。再読み込みしてください')}
+})();
+}
+</script>
+</body>
+</html>
