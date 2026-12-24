@@ -382,7 +382,11 @@ cv.onpointermove=e=>{const p=ptr.get(e.pointerId);if(!p)return;const k=fov*Math.
 cv.onpointerup=cv.onpointercancel=e=>{ptr.delete(e.pointerId);pinch=0};
 cv.addEventListener('wheel',e=>{e.preventDefault();fov=clamp(fov*Math.exp(e.deltaY*.001),35,95)},{passive:false});
 const keys=new Set();cv.onkeydown=e=>{if(e.key.startsWith('Arrow')){keys.add(e.key);e.preventDefault()}};cv.onkeyup=e=>keys.delete(e.key);cv.onblur=()=>keys.clear();
-let idleT;const wake=()=>{document.body.classList.remove('idle');clearTimeout(idleT);if(entered)idleT=setTimeout(()=>document.body.classList.add('idle'),6000)};
+/* 入室中は画面が自動で消えないようにする。タブを隠すとブラウザが解除するので、戻ったときや操作したときに取り直す */
+let lock=null,asking=false;
+const stayOn=async()=>{if(!entered||asking||document.hidden||!navigator.wakeLock||lock&&!lock.released)return;asking=true;try{lock=await navigator.wakeLock.request('screen')}catch{}asking=false};
+document.addEventListener('visibilitychange',stayOn);
+let idleT;const wake=()=>{stayOn();document.body.classList.remove('idle');clearTimeout(idleT);if(entered)idleT=setTimeout(()=>document.body.classList.add('idle'),6000)};
 for(const e of['pointermove','pointerdown','keydown'])addEventListener(e,wake);
 $('enter').onclick=()=>{audio();entered=true;$('gate').hidden=true;$('bar').hidden=false;cv.focus({preventScroll:true});say('ドラッグすると、まわりを見渡せます');wake()};
 
