@@ -21,7 +21,7 @@ button.main,button[aria-pressed=true]{background:#ffb066;color:#2a1003}
 :focus-visible{outline:3px solid #fff;outline-offset:2px}
 #bar{position:fixed;left:0;right:0;bottom:0;padding:44px max(16px,3vw) 16px;background:linear-gradient(#0c060300,#0c0603e0 45%);display:flex;flex-wrap:wrap;gap:8px 18px;align-items:center;justify-content:space-between;transition:opacity .8s}
 #bar>div{display:flex;flex-wrap:wrap;gap:8px;align-items:center}
-.idle #bar{opacity:0}.idle canvas{cursor:none}
+.idle #bar{opacity:0}.idle #bar:not(:focus-within),.shut #bar{pointer-events:none}.idle canvas{cursor:none}
 #bar:focus-within{opacity:1}
 label{display:flex;align-items:center;gap:8px;font-size:14px}
 input{accent-color:#ffb066;width:96px;height:44px;margin:0}
@@ -295,15 +295,15 @@ const mark=(id,k)=>document.querySelectorAll(id+' button').forEach(b=>b.setAttri
 const env=async()=>{if(!envT&&view==='sea')envT=tex(await pic('env_SEA_1k.webp'),1)};
 const keep=()=>{try{localStorage.setItem('sauna-view',view)}catch{}};
 // 高画質版は読めなくても、粗い画像のまま続ける
-const sharpen=(k,me,onp)=>loadSeat(k,best(k),onp).catch(e=>{console.warn(e);if(me===turn&&entered)say('高画質の画像を読み込めませんでした。同じ場所を選ぶと、もう一度試します')});
+const sharpen=(k,me)=>loadSeat(k,best(k)).catch(e=>{console.warn(e);if(me===turn&&entered)say('高画質の画像を読み込めませんでした。同じ場所を選ぶと、もう一度試します')}).finally(()=>document.documentElement.dataset.ready=1);
 // 切り替えに失敗したら、選択の表示をいま見えている席と景色に戻す(同じボタンでやり直せる)
 const undo=()=>{const S=cache[seat];if(!S?.t)return;goal=seat;view=S.v;mark('#seats',seat);mark('#views',view);keep();if(ac)mixer()};
 let turn=0,goal;   // goal: 移動先の席(移動中に景色を変えても行き先を忘れない)
-async function sit(k,quiet){
+async function sit(k,quiet,onp){
   goal=k;const me=++turn,move=seat!==k,far=kind(k)!==kind(seat||k);mark('#seats',k);
   if(move&&!quiet)$('fade').classList.add('on');
   try{
-    await Promise.all([cache[k]?.t&&cache[k].v===view?0:loadSeat(k,'1k'),env(),move&&!quiet?wait(360):0]);if(me!==turn)return;
+    await Promise.all([cache[k]?.t&&cache[k].v===view?0:loadSeat(k,'1k',onp),env(),move&&!quiet?wait(360):0]);if(me!==turn)return;
     seat=k;
     if(far){[yaw,pit]={sauna:[.2,-.12],cold:[-.12,-.16],rest:[-.10,-.06]}[kind(k)];vy=vp=0;timerReset()}
     for(const e of document.querySelectorAll('[data-in]'))e.hidden=e.dataset.in!==kind(k);
@@ -312,7 +312,7 @@ async function sit(k,quiet){
   }finally{if(me===turn)$('fade').classList.remove('on')}
   if(!quiet&&move)say({top:'上段に移りました。ここがいちばん熱い席です',low:'下段に移りました',left:'左の席に移りました',cold:'水風呂に移りました',rest:'外気浴に移りました'}[k]);
   for(const j in cache)if(j!==k&&cache[j].t&&cache[j].res!=='1k'){const S=cache[j];S.t.forEach(drop);[S.m,S.w,S.g,S.l,S.pa,S.pc].forEach(drop);S.t=S.m=S.mv=S.w=S.g=S.l=S.pa=S.pc=S.sv=null}   // 離れた席の大きな画像は手放す
-  if(cache[k].res==='1k')await sharpen(k,me,quiet?p=>$('load').firstChild.style.width=p*100+'%':null);
+  if(!quiet&&cache[k].res==='1k')await sharpen(k,me);
 }
 async function look(w){
   if(w===view)return;view=w;mark('#views',w);keep();
@@ -387,13 +387,13 @@ $('breath').onclick=async()=>{const me=breathing=breathing?0:Date.now();if(!me)r
   if(breathing===me)breathing=0};
 $('vol').oninput=()=>ac&&mas.gain.setTargetAtTime($('vol').value/100,ac.currentTime,.1);
 $('full').onclick=async()=>{try{document.fullscreenElement?await document.exitFullscreen():await document.documentElement.requestFullscreen()}catch{say('この画面では全画面にできません')}};
-const ptr=new Map();let pinch=0;
-cv.onpointerdown=e=>{ptr.set(e.pointerId,[e.clientX,e.clientY]);cv.setPointerCapture(e.pointerId);pinch=0};
+const ptr=new Map();let pinch=0,moved=0;   // vy,vp: 視点の回る速さ(ラジアン/秒)
+cv.onpointerdown=e=>{ptr.set(e.pointerId,[e.clientX,e.clientY]);cv.setPointerCapture(e.pointerId);pinch=vy=vp=0;moved=e.timeStamp};
 cv.onpointermove=e=>{const p=ptr.get(e.pointerId);if(!p)return;const k=fov*Math.PI/180/innerHeight;
-  if(ptr.size===1){vy=-(e.clientX-p[0])*k;vp=(e.clientY-p[1])*k;yaw+=vy;pit+=vp}
+  if(ptr.size===1){const x=-(e.clientX-p[0])*k,y=(e.clientY-p[1])*k,s=Math.max(.001,(e.timeStamp-moved)/1000),a=1-Math.exp(-s/.03);moved=e.timeStamp;yaw+=x;pit+=y;vy+=(x/s-vy)*a;vp+=(y/s-vp)*a}
   ptr.set(e.pointerId,[e.clientX,e.clientY]);
   if(ptr.size===2){const [a,b]=[...ptr.values()],l=Math.hypot(a[0]-b[0],a[1]-b[1]);if(pinch)fov=clamp(fov*pinch/l,35,95);pinch=l}};
-cv.onpointerup=cv.onpointercancel=e=>{ptr.delete(e.pointerId);pinch=0};
+cv.onpointerup=cv.onpointercancel=e=>{ptr.delete(e.pointerId);pinch=0;if(e.timeStamp-moved>80)vy=vp=0};   // 止めてから離したら、滑らせない
 cv.addEventListener('wheel',e=>{e.preventDefault();fov=clamp(fov*Math.exp(e.deltaY*.001),35,95)},{passive:false});
 const keys=new Set();   // 矢印キーは、スライダーを操作しているとき以外はどこからでも効く
 addEventListener('keydown',e=>{if(e.key.startsWith('Arrow')&&e.target.tagName!=='INPUT'&&!e.altKey&&!e.ctrlKey&&!e.metaKey){keys.add(e.key);e.preventDefault()}});addEventListener('keyup',e=>keys.delete(e.key));addEventListener('blur',()=>keys.clear());
@@ -404,7 +404,13 @@ $('bar').addEventListener('click',e=>{if(e.detail)back()});$('bar').addEventList
 let lock=null,asking=false;
 const stayOn=async()=>{if(!entered||asking||document.hidden||!navigator.wakeLock||lock&&!lock.released)return;asking=true;try{lock=await navigator.wakeLock.request('screen')}catch{}asking=false};
 document.addEventListener('visibilitychange',stayOn);
-let idleT;const wake=()=>{stayOn();document.body.classList.remove('idle');clearTimeout(idleT);if(entered)idleT=setTimeout(()=>document.body.classList.add('idle'),6000)};
+/* 電話や画面ロックで音が止まったら、戻ったときか、次に操作したときに再開する */
+const sound=()=>{if(ac&&!document.hidden&&ac.state!=='running')ac.resume().catch(()=>{})};
+document.addEventListener('visibilitychange',sound);for(const e of['pageshow','pointerup','touchend','click','keydown'])addEventListener(e,sound);
+/* バーが消えているときのタップは、バーを出すだけにする。指を離した直後のクリックまでは、ボタンに届かせない */
+let idleT;const wake=e=>{const c=document.body.classList;stayOn();
+  if(e?.type==='pointerdown'&&c.contains('idle')&&!$('bar').contains(document.activeElement)){c.add('shut');const open=()=>{removeEventListener('pointerup',open);removeEventListener('pointercancel',open);setTimeout(()=>c.remove('shut'),350)};addEventListener('pointerup',open);addEventListener('pointercancel',open)}
+  c.remove('idle');clearTimeout(idleT);if(entered)idleT=setTimeout(()=>c.add('idle'),6000)};
 for(const e of['pointermove','pointerdown','keydown'])addEventListener(e,wake);
 $('enter').onclick=()=>{audio();entered=true;$('gate').hidden=true;$('bar').hidden=false;cv.focus({preventScroll:true});say('ドラッグすると、まわりを見渡せます');wake()};
 
@@ -424,7 +430,7 @@ function frame(now){
   for(const p of pours)p.t+=dt;if(entered){crackle(now);lapping(now)}
   const act=pours.reduce((s,p)=>s+Math.exp(-p.t*.07)*(1-Math.exp(-p.t*.35)),0);haze=mix(haze,Math.min(.5,act*.13),dt*.5);push*=Math.exp(-dt*1.6);heat=mix(heat,Math.min(1,act*.6+push*.4),dt);
   const kx=(keys.has('ArrowRight')-keys.has('ArrowLeft'))*dt*1.1,ky=(keys.has('ArrowUp')-keys.has('ArrowDown'))*dt*.8;yaw+=kx;pit+=ky;
-  if(!ptr.size&&!calm.matches){yaw+=vy;pit+=vp;const f=Math.exp(-dt*6);vy*=f;vp*=f}pit=clamp(pit,-1.35,1.35);
+  if(!ptr.size&&!calm.matches){const f=Math.exp(-dt*6),g=(1-f)/6;yaw+=vy*g;pit+=vp*g;vy*=f;vp*=f}pit=clamp(pit,-1.35,1.35);
   const br=calm.matches?0:1,Y=yaw+br*Math.sin(t*.21)*.004,Pt=pit+br*Math.sin(t*1.15)*.0022;
   const cy=Math.cos(Y),sy=Math.sin(Y),cp=Math.cos(Pt),sp=Math.sin(Pt),f=[sy*cp,cy*cp,sp],r=[cy,-sy,0],u=[-sy*sp,-cy*sp,cp];
   if(ac){const l=ac.listener;if(l.forwardX){l.forwardX.value=f[0];l.forwardY.value=f[2];l.forwardZ.value=-f[1];l.upX.value=u[0];l.upY.value=u[2];l.upZ.value=-u[1]}else l.setOrientation(f[0],f[2],-f[1],u[0],u[2],-u[1])}
@@ -450,10 +456,11 @@ const FIREK=6,FLAMEK=.20,EXPO=1.45;
 setInterval(()=>{if(!clockEnd)return;const s=Math.ceil((clockEnd-Date.now())/1000);if(s<=0){const[n,m]=plan[kind(seat)];timerReset();bell();say(`${n}分たちました。${m}`)}else $('time').textContent=`あと ${s/60|0}:${String(s%60).padStart(2,'0')}`},250);
 (async()=>{
   if(!gl)return fail('この環境では3D表示を使えません');
-  try{setup();M=await(await fetch('data/meta.json')).json();const b=await pic('flame.webp');flameT=tex(b);
+  try{setup();const got=[0,0],bar=(i,v)=>{got[i]=v;$('load').firstChild.style.width=(got[0]+got[1])*50+'%'};
+    const fire=pic('flame.webp').then(b=>{flameT=tex(b);bar(0,1)});fire.catch(()=>{});M=await(await fetch('data/meta.json')).json();
     for(const k of['low','top','left','cold','rest'])if(M.seats[k]){const e=document.createElement('button');e.textContent=names[k];e.dataset.k=k;e.onclick=()=>sit(k).catch(()=>say('この席を読み込めませんでした'));$('seats').append(e)}
     for(const k in views){const e=document.createElement('button');e.textContent=views[k].name;e.dataset.k=k;e.onclick=()=>look(k).catch(()=>say('この景色を読み込めませんでした'));$('views').append(e)}mark('#views',view);
-    requestAnimationFrame(frame);await sit('low',true);ready=true;$('load').hidden=true;$('enter').disabled=false;$('enter').textContent='サウナに入る';document.documentElement.dataset.ready=1;
+    requestAnimationFrame(frame);await Promise.all([sit('low',true,v=>bar(1,v)),fire]);ready=true;$('load').hidden=true;$('enter').disabled=false;$('enter').textContent='サウナに入る';sharpen('low',turn);   // 粗い画像と炎がそろったら入室でき、高画質版は裏で読む
   }catch(e){console.error(e);fail('読み込めませんでした。再読み込みしてください')}
 })();
 }
