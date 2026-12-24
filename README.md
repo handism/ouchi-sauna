@@ -12,7 +12,7 @@
 - ドラッグでまわりを見渡す
 - ロウリュで湯気を立てる、水をすくう、深呼吸する
 - 景色を「夕暮れの海」と「冬の森」から選ぶ
-- 照明、薪の火加減、音量、タイマーを調整する
+- 照明、薪の火加減、音量、タイマーの時間を調整する(次に開いたときも残ります)
 
 入室しているあいだは、画面が自動で消えません(対応しているブラウザのみ)。
 
@@ -22,7 +22,7 @@
 
 Blender(Cycles)で席ごとに360度の景色を描いておき、ブラウザではそれをWebGL2で表示しています。光の計算を先に済ませているので、表示のときの負担は軽めです。湯気、炎、波、水面、雪、葉の揺れは、表示しながら重ねています。
 
-外部ライブラリは使っていません。HTMLファイル1つと、`data/` の画像だけで動きます。
+外部ライブラリは使っていません。HTMLファイル1つと、`data/` の画像とフォントだけで動きます。
 
 ## 手元で動かす
 
@@ -35,4 +35,4 @@ python3 -m http.server 8000
 ## 使った素材
 
 - 3Dモデル、材質、空と森の写真: [Poly Haven](https://polyhaven.com/)(CC0)
-- フォント: [Zen Kaku Gothic New](https://fonts.google.com/specimen/Zen+Kaku+Gothic+New)(SIL Open Font License)
+- フォント: [Zen Kaku Gothic New](https://fonts.google.com/specimen/Zen+Kaku+Gothic+New)(SIL Open Font License)。このサイトで使う文字だけを抜き出しています。[ライセンス](data/font_LICENSE.txt)

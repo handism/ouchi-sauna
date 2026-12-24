@@ -7,8 +7,11 @@
 <meta property="og:type" content="website"><meta property="og:site_name" content="おうちサウナ"><meta property="og:title" content="おうちサウナ"><meta property="og:description" content="写真のような3DCGのサウナを、ブラウザで。サウナ室、水風呂、外気浴を行き来して、ドラッグでまわりを見渡せます。"><meta property="og:url" content="https://handism.github.io/ouchi-sauna/"><meta property="og:image" content="https://handism.github.io/ouchi-sauna/ogp.jpg"><meta name="twitter:card" content="summary_large_image">
 <link rel="icon" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 100 100'><text y='.9em' font-size='90'>♨️</text></svg>">
 <meta name="viewport" content="width=device-width,initial-scale=1">
-<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Zen+Kaku+Gothic+New:wght@500;700&display=swap">
+<link rel="preload" href="data/font_500.woff2" as="font" type="font/woff2" crossorigin><link rel="preload" href="data/font_700.woff2" as="font" type="font/woff2" crossorigin>
 <style>
+/* このページで使う文字だけを抜き出したフォント。文言に新しい漢字を足したら、作り直す(無い字は端末のフォントで表示される) */
+@font-face{font-family:"Zen Kaku Gothic New";font-weight:500;font-display:swap;src:url(data/font_500.woff2) format("woff2")}
+@font-face{font-family:"Zen Kaku Gothic New";font-weight:700;font-display:swap;src:url(data/font_700.woff2) format("woff2")}
 :root{color-scheme:dark}
 *{box-sizing:border-box;min-width:0}[hidden]{display:none!important}
 html,body{height:100%}
@@ -32,17 +35,17 @@ input{accent-color:#ffb066;width:96px;height:44px;margin:0}
 #gate p{margin:0;max-width:34em;text-wrap:pretty}
 #gate button{font-size:18px;min-height:52px;padding:8px 28px}
 #load{height:5px;width:min(320px,80vw);background:#fff3;border-radius:3px;overflow:hidden}#load i{display:block;height:100%;width:0;background:#ffb066}
-#time{font-variant-numeric:tabular-nums}
+#time{font-variant-numeric:tabular-nums}#clock{display:flex;gap:2px}#clock button{border-radius:0}#clock button:first-child{border-radius:8px 0 0 8px}#clock button:last-child{border-radius:0 8px 8px 0}#less,#more{min-width:44px;padding:6px}
 @media(max-width:700px){input{width:72px}#bar{gap:6px 10px}button{padding:6px 11px}.cap{display:none}}
 </style>
 </head>
 <body>
-<canvas id="c" tabindex="0" aria-label="サウナ室の全方位映像。ドラッグか矢印キーで見回せます"></canvas>
+<canvas id="c" tabindex="0" aria-label="サウナの全方位映像。ドラッグか矢印キーで見回せます"></canvas>
 <div id="bar" hidden>
-  <div><button class="main" id="pour" data-in="sauna">ロウリュする</button><button id="fan" data-in="sauna">熱波を送る</button><button class="main" id="splash" data-in="cold" hidden>水をすくう</button><button class="main" id="breath" data-in="rest" hidden>深呼吸する</button><button id="timer"><span id="time">12分計る</span></button></div>
+  <div><button class="main" id="pour" data-in="sauna">ロウリュする</button><button id="fan" data-in="sauna">熱波を送る</button><button class="main" id="splash" data-in="cold" hidden>水をすくう</button><button class="main" id="breath" data-in="rest" hidden>深呼吸する</button></div>
   <div id="seats"><span class="cap">場所</span></div>
   <div id="views"><span class="cap">景色</span></div>
-  <div><label>照明 <input id="lamp" type="range" min="0" max="150" value="100"></label><label data-in="sauna">火加減 <input id="fire" type="range" min="20" max="200" value="100"></label><label>音量 <input id="vol" type="range" min="0" max="100" value="70"></label><button id="full">全画面</button></div>
+  <div><label>照明 <input id="lamp" type="range" min="0" max="150" value="100"></label><label data-in="sauna">火加減 <input id="fire" type="range" min="20" max="200" value="100"></label><label>音量 <input id="vol" type="range" min="0" max="100" value="70"></label><span id="clock"><button id="less">−</button><button id="timer"><span id="time">12分計る</span></button><button id="more">＋</button></span><button id="full">全画面</button></div>
 </div>
 <div id="fade"></div>
 <p id="say" role="status"></p>
@@ -298,13 +301,14 @@ const keep=()=>{try{localStorage.setItem('sauna-view',view)}catch{}};
 const sharpen=(k,me)=>loadSeat(k,best(k)).catch(e=>{console.warn(e);if(me===turn&&entered)say('高画質の画像を読み込めませんでした。同じ場所を選ぶと、もう一度試します')}).finally(()=>document.documentElement.dataset.ready=1);
 // 切り替えに失敗したら、選択の表示をいま見えている席と景色に戻す(同じボタンでやり直せる)
 const undo=()=>{const S=cache[seat];if(!S?.t)return;goal=seat;view=S.v;mark('#seats',seat);mark('#views',view);keep();if(ac)mixer()};
+const tell=()=>cv.setAttribute('aria-label',`${kind(seat)==='sauna'?'サウナ室の':''}${names[seat]}から見た全方位映像。景色は${views[view].name}。ドラッグか矢印キーで見回せます`);
 let turn=0,goal;   // goal: 移動先の席(移動中に景色を変えても行き先を忘れない)
 async function sit(k,quiet,onp){
   goal=k;const me=++turn,move=seat!==k,far=kind(k)!==kind(seat||k);mark('#seats',k);
   if(move&&!quiet)$('fade').classList.add('on');
   try{
     await Promise.all([cache[k]?.t&&cache[k].v===view?0:loadSeat(k,'1k',onp),env(),move&&!quiet?wait(360):0]);if(me!==turn)return;
-    seat=k;
+    seat=k;tell();
     if(far){[yaw,pit]={sauna:[.2,-.12],cold:[-.12,-.16],rest:[-.10,-.06]}[kind(k)];vy=vp=0;timerReset()}
     for(const e of document.querySelectorAll('[data-in]'))e.hidden=e.dataset.in!==kind(k);
     if(ac){place();mixer()}
@@ -320,7 +324,7 @@ async function look(w){
   const me=++turn;
   if(ac)mixer();$('fade').classList.add('on');
   try{await env();await Promise.all([loadSeat(seat,cache[seat]?.res||'1k'),wait(360)])}catch(e){if(me!==turn)return;undo();throw e}finally{if(me===turn)$('fade').classList.remove('on')}
-  if(me===turn&&cache[seat].res==='1k')await sharpen(seat,me);
+  if(me!==turn)return;tell();if(cache[seat].res==='1k')await sharpen(seat,me);
 }
 // GPUの都合で描画が打ち切られたら、画像を読み直して同じ席から続ける
 cv.addEventListener('webglcontextlost',e=>{e.preventDefault();$('fade').classList.add('on');say('映像が止まりました。戻らないときは、再読み込みしてください');clearTimeout(sayT)});
@@ -365,9 +369,15 @@ $('pour').onclick=()=>{pours.unshift({t:0,a:R()});pours.length=Math.min(6,pours.
   hit('lowpass',900,300,.5,.02,.5);[0,.35,.8].forEach(d=>{hit('highpass',1500,5200,1.5,.05,4.5-d,.5,stoveP,.12+d);hit('bandpass',800,260,.9,.03,1.3,.8,stoveP,.12+d)});
   $('pour').disabled=true;setTimeout(()=>$('pour').disabled=false,2200);if(pours.filter(p=>p.t<40).length>2)say('だいぶ熱くなってきました')};
 $('fan').onclick=()=>{push=1;hit('bandpass',180,620,2.4,.35,1.1,.9,mas);hit('lowpass',500,140,1.2,.3,1.3,.6,mas);if(!pours.some(p=>p.t<20))say('ロウリュの後に送ると、もっと熱く感じられます')};
-const plan={sauna:[12,'そろそろ出て休憩しましょう'],cold:[1,'そろそろ上がりましょう'],rest:[10,'気がすむまで休んだら、もう1セットどうぞ']};
-function timerReset(){clockEnd=0;$('time').textContent=plan[kind(seat)][0]+'分計る'}
-$('timer').onclick=()=>{if(clockEnd)return timerReset();const n=plan[kind(seat)][0];clockEnd=Date.now()+n*6e4;say(n+'分たったら鐘が鳴ります')};
+const plan={sauna:[12,'そろそろ出て休憩しましょう',1,20],cold:[1,'そろそろ上がりましょう',1,5],rest:[10,'気がすむまで休んだら、もう1セットどうぞ',1,30]};   // 分、鐘のあとの一言、選べる分の範囲
+// 照明、火加減、音量、タイマーの分は、次に開いたときのために残す
+const saved={};try{Object.assign(saved,JSON.parse(localStorage.getItem('sauna-set')))}catch{}
+const save=(k,v)=>{saved[k]=v;try{localStorage.setItem('sauna-set',JSON.stringify(saved))}catch{}};
+for(const k of['lamp','fire','vol']){if(Number.isFinite(saved[k]))$(k).value=saved[k];$(k).addEventListener('change',()=>save(k,+$(k).value))}
+for(const k in plan){const p=plan[k],n=saved['min-'+k];if(Number.isInteger(n))p[0]=clamp(n,p[2],p[3])}
+function timerReset(){clockEnd=0;const n=plan[kind(seat)][0];$('time').textContent=n+'分計る';for(const [i,t] of[['less','短く'],['more','長く']]){$(i).disabled=false;$(i).setAttribute('aria-label',`タイマーを1分${t}する(いま${n}分)`)}}
+for(const [i,d] of[['less',-1],['more',1]])$(i).onclick=()=>{const k=kind(seat),p=plan[k];p[0]=clamp(p[0]+d,p[2],p[3]);save('min-'+k,p[0]);timerReset()};timerReset();
+$('timer').onclick=()=>{if(clockEnd)return timerReset();const n=plan[kind(seat)][0];clockEnd=Date.now()+n*6e4;$('less').disabled=$('more').disabled=true;say(n+'分たったら鐘が鳴ります')};
 const rips=[];let breathing=0;
 // 水音の正体は水中の泡の振動。泡1つを「少し高くなりながら消える澄んだ音」で鳴らし、たくさん重ねる
 function bubble(c,to,t,f,v,dec){const o=c.createOscillator(),g=c.createGain(),e=t+dec*5;o.frequency.setValueAtTime(f,t);o.frequency.exponentialRampToValueAtTime(f*(1.12+R()*.5),e);g.gain.setValueAtTime(0,t);g.gain.linearRampToValueAtTime(v,t+Math.max(.0025,1.2/f));g.gain.setTargetAtTime(0,t+Math.max(.0025,1.2/f),dec);o.connect(g).connect(to);o.start(t);o.stop(e+.05)}
@@ -421,12 +431,14 @@ function drift(t,X){   // 見えている範囲の枝を優先して選ぶ
   [puf.x,puf.y]=L[R()*L.length|0];puf.t=0;puf.s=R();puf.v=view+seat}
 
 /* ---------- 描画 ---------- */
-let last=0,t0=performance.now(),lam=0,fir=0,slow=0;const mix=(a,b,k)=>a+(b-a)*k;
+let last=0,t0=performance.now(),lam=0,fir=0,slow=0,ease=0,hold=15,upAt=-1e9;const mix=(a,b,k)=>a+(b-a)*k;
 const bind=(u,p,n,t,k=gl.TEXTURE_2D)=>{gl.activeTexture(gl.TEXTURE0+u);gl.bindTexture(k,t);gl.uniform1i(p.u(n),u)};
 function frame(now){
   requestAnimationFrame(frame);const S=cache[seat];if(!S?.t||!flameT)return;
   const raw=(now-last)/1000,dt=Math.min(.05,raw),t=(now-t0)/1000;last=now;
-  if(entered&&raw<.3){slow=mix(slow,raw,.03);if(slow>.036&&Q>.5){Q*=.82;slow=.02;resize()}}   // 重い環境では解像度を下げる
+  if(entered&&raw<.3){slow=mix(slow,raw,.03);
+    if(slow>.036&&Q>.5){if(now-upAt<1e4)hold=Math.min(hold*2,240);Q*=.82;slow=.02;ease=0;resize()}   // 重い環境では解像度を下げる
+    else if(Q<1&&slow<.021){if((ease+=raw)>hold){Q=Q>.8?1:Q/.82;ease=0;upAt=now;resize()}}else ease=0}   // 軽い状態が続いたら1段戻す。戻してすぐ重くなったら、次に試すまでを倍に延ばす
   for(const p of pours)p.t+=dt;if(entered){crackle(now);lapping(now)}
   const act=pours.reduce((s,p)=>s+Math.exp(-p.t*.07)*(1-Math.exp(-p.t*.35)),0);haze=mix(haze,Math.min(.5,act*.13),dt*.5);push*=Math.exp(-dt*1.6);heat=mix(heat,Math.min(1,act*.6+push*.4),dt);
   const kx=(keys.has('ArrowRight')-keys.has('ArrowLeft'))*dt*1.1,ky=(keys.has('ArrowUp')-keys.has('ArrowDown'))*dt*.8;yaw+=kx;pit+=ky;
