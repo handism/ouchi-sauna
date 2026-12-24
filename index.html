@@ -282,6 +282,7 @@ async function loadSeat(k,res,onp){
   const S=cache[k]??={t:null},w=view,P=passes(k,w),old=S.t,same=i=>old&&S.res===res&&S.p[i]===P[i];let n=0;
   const mask=res!=='1k'&&(w==='sea'||kind(k)!=='sauna')&&S.mv!==w,F=views[w].file,sk=w+res,sn=res!=='1k'&&S.sv!==sk,sy=sn&&M.seats[k].sway?.[F],opt=u=>pic(u).catch(()=>null),job=[...P.map((p,i)=>same(i)||!p?null:pic(`${k}_${p}_${res}.webp`)),kind(k)==='sauna'&&!S.z?pic(`${k}_z.png`):null,mask?opt(`${k}_${F}_m.webp`):null,sy?opt(w==='sea'?`${k}_${F}_w.webp`:`env_${F}_w.webp`):null,sy?opt(w==='sea'?`${k}_${F}_b_${res}.webp`:`env_${F}_p.webp`):null,sy&&w==='sea'?opt(`${k}_${F}_l_${res}.webp`):null,...['LAMP',''].map(n=>sn&&M.seats[k].pot?.[F]?opt(`${k}_${n}${F}_pot_${res}.webp`):null)];
   const L=await Promise.all(job.map(p=>Promise.resolve(p).then(v=>{onp?.(++n/job.length);return v})));
+  if(S!==cache[k])return L.forEach(b=>b?.close());   // 読み込み中に描画を作り直した
   if(S.t!==old||w!==view){   // 読み込み中に席や景色が変わったら捨てて、まだ必要なら読み直す
     L.forEach(b=>b?.close());if(res!=='1k'&&seat!==k||S.t&&S.v===view&&S.res===res)return;return loadSeat(k,res)}
   S.t=P.map((p,i)=>same(i)?old[i]:use(L[i],1));old?.forEach(t=>S.t.includes(t)||drop(t));
@@ -292,6 +293,11 @@ async function loadSeat(k,res,onp){
 const best=k=>{const mem=navigator.deviceMemory||8,touch=matchMedia('(pointer:coarse)').matches;return M.seats[k].hi&&gl.getParameter(gl.MAX_TEXTURE_SIZE)>=8192&&!touch&&mem>=8?'8k':'4k'};
 const mark=(id,k)=>document.querySelectorAll(id+' button').forEach(b=>b.setAttribute('aria-pressed',b.dataset.k===k)),wait=ms=>new Promise(r=>setTimeout(r,ms));
 const env=async()=>{if(!envT&&view==='sea')envT=tex(await pic('env_SEA_1k.webp'),1)};
+const keep=()=>{try{localStorage.setItem('sauna-view',view)}catch{}};
+// 高画質版は読めなくても、粗い画像のまま続ける
+const sharpen=(k,me,onp)=>loadSeat(k,best(k),onp).catch(e=>{console.warn(e);if(me===turn&&entered)say('高画質の画像を読み込めませんでした。同じ場所を選ぶと、もう一度試します')});
+// 切り替えに失敗したら、選択の表示をいま見えている席と景色に戻す(同じボタンでやり直せる)
+const undo=()=>{const S=cache[seat];if(!S?.t)return;goal=seat;view=S.v;mark('#seats',seat);mark('#views',view);keep();if(ac)mixer()};
 let turn=0,goal;   // goal: 移動先の席(移動中に景色を変えても行き先を忘れない)
 async function sit(k,quiet){
   goal=k;const me=++turn,move=seat!==k,far=kind(k)!==kind(seat||k);mark('#seats',k);
@@ -302,19 +308,27 @@ async function sit(k,quiet){
     if(far){[yaw,pit]={sauna:[.2,-.12],cold:[-.12,-.16],rest:[-.10,-.06]}[kind(k)];vy=vp=0;timerReset()}
     for(const e of document.querySelectorAll('[data-in]'))e.hidden=e.dataset.in!==kind(k);
     if(ac){place();mixer()}
+  }catch(e){if(me!==turn)return;undo();throw e
   }finally{if(me===turn)$('fade').classList.remove('on')}
   if(!quiet&&move)say({top:'上段に移りました。ここがいちばん熱い席です',low:'下段に移りました',left:'左の席に移りました',cold:'水風呂に移りました',rest:'外気浴に移りました'}[k]);
   for(const j in cache)if(j!==k&&cache[j].t&&cache[j].res!=='1k'){const S=cache[j];S.t.forEach(drop);[S.m,S.w,S.g,S.l,S.pa,S.pc].forEach(drop);S.t=S.m=S.mv=S.w=S.g=S.l=S.pa=S.pc=S.sv=null}   // 離れた席の大きな画像は手放す
-  if(cache[k].res==='1k')await loadSeat(k,best(k),quiet?p=>$('load').firstChild.style.width=p*100+'%':null);
+  if(cache[k].res==='1k')await sharpen(k,me,quiet?p=>$('load').firstChild.style.width=p*100+'%':null);
 }
 async function look(w){
-  if(w===view)return;view=w;mark('#views',w);try{localStorage.setItem('sauna-view',w)}catch{}
+  if(w===view)return;view=w;mark('#views',w);keep();
   if(goal!==seat)return sit(goal);
   const me=++turn;
   if(ac)mixer();$('fade').classList.add('on');
-  try{await env();await Promise.all([loadSeat(seat,cache[seat].res==='1k'?'1k':cache[seat].res),wait(360)])}finally{if(me===turn)$('fade').classList.remove('on')}
-  if(me===turn&&cache[seat].res==='1k')await loadSeat(seat,best(seat));
+  try{await env();await Promise.all([loadSeat(seat,cache[seat]?.res||'1k'),wait(360)])}catch(e){if(me!==turn)return;undo();throw e}finally{if(me===turn)$('fade').classList.remove('on')}
+  if(me===turn&&cache[seat].res==='1k')await sharpen(seat,me);
 }
+// GPUの都合で描画が打ち切られたら、画像を読み直して同じ席から続ける
+cv.addEventListener('webglcontextlost',e=>{e.preventDefault();$('fade').classList.add('on');say('映像が止まりました。戻らないときは、再読み込みしてください');clearTimeout(sayT)});
+cv.addEventListener('webglcontextrestored',async()=>{
+  if(!ready)return location.reload();
+  try{for(const k in cache)delete cache[k];envT=flameT=null;setup();await Promise.all([sit(goal),pic('flame.webp').then(b=>flameT=tex(b))]);say('映像が戻りました')}
+  catch(e){console.error(e);say('映像を戻せませんでした。再読み込みしてください');clearTimeout(sayT)}
+});
 
 /* ---------- 音 ---------- */
 let ac,mas,wet,buf,stoveP,stoveG,winP,seaG,windG,lapG,beds;
@@ -381,7 +395,11 @@ cv.onpointermove=e=>{const p=ptr.get(e.pointerId);if(!p)return;const k=fov*Math.
   if(ptr.size===2){const [a,b]=[...ptr.values()],l=Math.hypot(a[0]-b[0],a[1]-b[1]);if(pinch)fov=clamp(fov*pinch/l,35,95);pinch=l}};
 cv.onpointerup=cv.onpointercancel=e=>{ptr.delete(e.pointerId);pinch=0};
 cv.addEventListener('wheel',e=>{e.preventDefault();fov=clamp(fov*Math.exp(e.deltaY*.001),35,95)},{passive:false});
-const keys=new Set();cv.onkeydown=e=>{if(e.key.startsWith('Arrow')){keys.add(e.key);e.preventDefault()}};cv.onkeyup=e=>keys.delete(e.key);cv.onblur=()=>keys.clear();
+const keys=new Set();   // 矢印キーは、スライダーを操作しているとき以外はどこからでも効く
+addEventListener('keydown',e=>{if(e.key.startsWith('Arrow')&&e.target.tagName!=='INPUT'&&!e.altKey&&!e.ctrlKey&&!e.metaKey){keys.add(e.key);e.preventDefault()}});addEventListener('keyup',e=>keys.delete(e.key));addEventListener('blur',()=>keys.clear());
+/* マウスや指で操作したあとは映像にフォーカスを戻す(戻さないと、下のバーが消えない)。キーボード操作のときは動かさない */
+const back=()=>setTimeout(()=>cv.focus({preventScroll:true}));
+$('bar').addEventListener('click',e=>{if(e.detail)back()});$('bar').addEventListener('pointerdown',()=>addEventListener('pointerup',back,{once:true}));
 /* 入室中は画面が自動で消えないようにする。タブを隠すとブラウザが解除するので、戻ったときや操作したときに取り直す */
 let lock=null,asking=false;
 const stayOn=async()=>{if(!entered||asking||document.hidden||!navigator.wakeLock||lock&&!lock.released)return;asking=true;try{lock=await navigator.wakeLock.request('screen')}catch{}asking=false};
