@@ -23,8 +23,8 @@ button:hover{background:#fff3e238}button:disabled{opacity:.45;cursor:default}
 button.main,button[aria-pressed=true]{background:#ffb066;color:#2a1003}
 :focus-visible{outline:3px solid #fff;outline-offset:2px}
 #bar{position:fixed;left:0;right:0;bottom:0;padding:44px max(16px,3vw) 16px;background:linear-gradient(#0c060300,#0c0603e0 45%);display:flex;flex-wrap:wrap;gap:8px 18px;align-items:center;justify-content:space-between;transition:opacity .8s}
-#bar>div{display:flex;flex-wrap:wrap;gap:8px;align-items:center}
-.idle #bar{opacity:0}.idle #bar:not(:focus-within),.shut #bar{pointer-events:none}.idle canvas{cursor:none}
+#bar div{display:flex;flex-wrap:wrap;gap:8px;align-items:center}#bar #panel,#bar #misc{display:contents}#set{display:none}
+.idle #bar{opacity:0}.idle #bar:not(:focus-within),.shut #bar,.idle #bar:not(:focus-within) *,.shut #bar *{pointer-events:none}.idle canvas{cursor:none}
 #bar:focus-within{opacity:1}
 label{display:flex;align-items:center;gap:8px;font-size:14px}
 input{accent-color:#ffb066;width:96px;height:44px;margin:0}
@@ -36,16 +36,25 @@ input{accent-color:#ffb066;width:96px;height:44px;margin:0}
 #gate button{font-size:18px;min-height:52px;padding:8px 28px}
 #load{height:5px;width:min(320px,80vw);background:#fff3;border-radius:3px;overflow:hidden}#load i{display:block;height:100%;width:0;background:#ffb066}
 #time{font-variant-numeric:tabular-nums}#clock{display:flex;gap:2px}#clock button{border-radius:0}#clock button:first-child{border-radius:8px 0 0 8px}#clock button:last-child{border-radius:0 8px 8px 0}#less,#more{min-width:44px;padding:6px}
-@media(max-width:700px){input{width:72px}#bar{gap:6px 10px}button{padding:6px 11px}.cap{display:none}}
+/* スマホ: ふだんは2段だけにして、残りは「設定」で開く。ボタンのすき間からも景色をドラッグできる */
+@media(max-width:700px),(max-height:500px){
+#bar{padding:36px 16px 14px;gap:8px 16px;pointer-events:none}#bar button,#bar #panel{pointer-events:auto}#bar button{padding:6px 11px}.cap{display:none}
+#acts,#seats{flex:1 1 300px}#bar #acts,#bar #seats{gap:6px;flex-wrap:nowrap}#acts button{flex:none;white-space:nowrap}#bar #set{display:block;margin-left:auto;font-variant-numeric:tabular-nums}#set[aria-expanded=true]{background:#fff3e2;color:#2a1003}
+#seats button{flex:1;padding:6px 2px!important;font-size:15px;white-space:nowrap}
+#bar #panel{display:none;order:-1;flex:1 0 100%;gap:10px;padding:12px;border-radius:14px;background:#0c0603d9}#bar.open #panel{display:grid}
+#views button{flex:1}#bar #tune{display:grid;grid-template-columns:repeat(auto-fit,minmax(220px,1fr));gap:2px 20px}#tune label span{width:3em}#tune input{flex:1}
+#bar #misc{display:flex;grid-column:1/-1;margin-top:6px;justify-content:space-between}}
+@media(max-height:500px) and (orientation:landscape){#acts{flex:0 0 auto}#seats{flex-basis:260px}#bar #tune{grid-template-columns:repeat(3,1fr)}#bar #panel{gap:4px;padding:8px 12px}#bar #misc{margin-top:0}}
+@media(max-width:359px){#bar button{font-size:14px;padding:6px 8px}}
 </style>
 </head>
 <body>
 <canvas id="c" tabindex="0" aria-label="サウナの全方位映像。ドラッグか矢印キーで見回せます"></canvas>
 <div id="bar" hidden>
-  <div><button class="main" id="pour" data-in="sauna">ロウリュする</button><button id="fan" data-in="sauna">熱波を送る</button><button class="main" id="splash" data-in="cold" hidden>水をすくう</button><button class="main" id="breath" data-in="rest" hidden>深呼吸する</button></div>
-  <div id="seats"><span class="cap">場所</span></div>
-  <div id="views"><span class="cap">景色</span></div>
-  <div><label>照明 <input id="lamp" type="range" min="0" max="150" value="100"></label><label data-in="sauna">火加減 <input id="fire" type="range" min="20" max="200" value="100"></label><label>音量 <input id="vol" type="range" min="0" max="100" value="70"></label><span id="clock"><button id="less">−</button><button id="timer"><span id="time">12分計る</span></button><button id="more">＋</button></span><button id="full">全画面</button></div>
+  <div id="acts"><button class="main" id="pour" data-in="sauna">ロウリュする</button><button id="fan" data-in="sauna">熱波を送る</button><button class="main" id="splash" data-in="cold" hidden>水をすくう</button><button class="main" id="breath" data-in="rest" hidden>深呼吸する</button><button id="set" aria-expanded="false" aria-controls="panel">設定</button></div>
+  <div id="seats" role="group" aria-label="場所"><span class="cap">場所</span></div>
+  <div id="panel"><div id="views" role="group" aria-label="景色"><span class="cap">景色</span></div>
+  <div id="tune"><label><span>照明</span><input id="lamp" type="range" min="0" max="150" value="100"></label><label data-in="sauna"><span>火加減</span><input id="fire" type="range" min="20" max="200" value="100"></label><label><span>音量</span><input id="vol" type="range" min="0" max="100" value="70"></label><div id="misc"><span id="clock"><button id="less">−</button><button id="timer"><span id="time">12分計る</span></button><button id="more">＋</button></span><button id="full">全画面</button></div></div></div>
 </div>
 <div id="fade"></div>
 <p id="say" role="status"></p>
@@ -375,7 +384,12 @@ const saved={};try{Object.assign(saved,JSON.parse(localStorage.getItem('sauna-se
 const save=(k,v)=>{saved[k]=v;try{localStorage.setItem('sauna-set',JSON.stringify(saved))}catch{}};
 for(const k of['lamp','fire','vol']){if(Number.isFinite(saved[k]))$(k).value=saved[k];$(k).addEventListener('change',()=>save(k,+$(k).value))}
 for(const k in plan){const p=plan[k],n=saved['min-'+k];if(Number.isInteger(n))p[0]=clamp(n,p[2],p[3])}
-function timerReset(){clockEnd=0;const n=plan[kind(seat)][0];$('time').textContent=n+'分計る';for(const [i,t] of[['less','短く'],['more','長く']]){$(i).disabled=false;$(i).setAttribute('aria-label',`タイマーを1分${t}する(いま${n}分)`)}}
+// スマホの「設定」。閉じているあいだは、計っているタイマーの残りをボタンに出す
+const setBtn=()=>{const t=clockEnd?$('time').textContent:'',b=$('set'),x=t&&!$('bar').classList.contains('open')?t:'設定';if(b.textContent!==x){b.textContent=x;b.setAttribute('aria-label',x===t?'設定。タイマーは'+t:'設定')}};
+const panel=on=>{$('bar').classList.toggle('open',on);$('set').setAttribute('aria-expanded',on);setBtn()};
+$('set').onclick=()=>panel(!$('bar').classList.contains('open'));
+if(!document.documentElement.requestFullscreen)$('full').hidden=true;   // iPhoneなど、全画面にできない環境では出さない
+function timerReset(){clockEnd=0;const n=plan[kind(seat)][0];$('time').textContent=n+'分計る';setBtn();for(const [i,t] of[['less','短く'],['more','長く']]){$(i).disabled=false;$(i).setAttribute('aria-label',`タイマーを1分${t}する(いま${n}分)`)}}
 for(const [i,d] of[['less',-1],['more',1]])$(i).onclick=()=>{const k=kind(seat),p=plan[k];p[0]=clamp(p[0]+d,p[2],p[3]);save('min-'+k,p[0]);timerReset()};timerReset();
 $('timer').onclick=()=>{if(clockEnd)return timerReset();const n=plan[kind(seat)][0];clockEnd=Date.now()+n*6e4;$('less').disabled=$('more').disabled=true;say(n+'分たったら鐘が鳴ります')};
 const rips=[];let breathing=0;
@@ -398,7 +412,7 @@ $('breath').onclick=async()=>{const me=breathing=breathing?0:Date.now();if(!me)r
 $('vol').oninput=()=>ac&&mas.gain.setTargetAtTime($('vol').value/100,ac.currentTime,.1);
 $('full').onclick=async()=>{try{document.fullscreenElement?await document.exitFullscreen():await document.documentElement.requestFullscreen()}catch{say('この画面では全画面にできません')}};
 const ptr=new Map();let pinch=0,moved=0;   // vy,vp: 視点の回る速さ(ラジアン/秒)
-cv.onpointerdown=e=>{ptr.set(e.pointerId,[e.clientX,e.clientY]);cv.setPointerCapture(e.pointerId);pinch=vy=vp=0;moved=e.timeStamp};
+cv.onpointerdown=e=>{panel(false);ptr.set(e.pointerId,[e.clientX,e.clientY]);cv.setPointerCapture(e.pointerId);pinch=vy=vp=0;moved=e.timeStamp};
 cv.onpointermove=e=>{const p=ptr.get(e.pointerId);if(!p)return;const k=fov*Math.PI/180/innerHeight;
   if(ptr.size===1){const x=-(e.clientX-p[0])*k,y=(e.clientY-p[1])*k,s=Math.max(.001,(e.timeStamp-moved)/1000),a=1-Math.exp(-s/.03);moved=e.timeStamp;yaw+=x;pit+=y;vy+=(x/s-vy)*a;vp+=(y/s-vp)*a}
   ptr.set(e.pointerId,[e.clientX,e.clientY]);
@@ -465,7 +479,7 @@ function frame(now){
   const g=M.glass;gl.uniform4f(PM.u('gz'),g[0],g[1],g[3],g[4]);gl.uniform1f(PM.u('gy'),g[2]);gl.uniform1f(PM.u('ff'),ff);gl.uniform1f(PM.u('hot'),FLAMEK);gl.uniform1f(PM.u('expo'),EXPO);gl.uniform1f(PM.u('ada'),1.6+14*Math.max(0,1-lam)**2);gl.uniform1f(PM.u('heatv'),calm.matches?0:1+heat*2.5);gl.uniform4fv(PM.u('clk'),M.clock);gl.uniform2f(PM.u('hands'),D%720/720*Math.PI*2,D%60/60*Math.PI*2);gl.drawArrays(gl.TRIANGLES,0,3);
 }
 const FIREK=6,FLAMEK=.20,EXPO=1.45;
-setInterval(()=>{if(!clockEnd)return;const s=Math.ceil((clockEnd-Date.now())/1000);if(s<=0){const[n,m]=plan[kind(seat)];timerReset();bell();say(`${n}分たちました。${m}`)}else $('time').textContent=`あと ${s/60|0}:${String(s%60).padStart(2,'0')}`},250);
+setInterval(()=>{if(!clockEnd)return;const s=Math.ceil((clockEnd-Date.now())/1000);if(s<=0){const[n,m]=plan[kind(seat)];timerReset();bell();say(`${n}分たちました。${m}`)}else{$('time').textContent=`あと ${s/60|0}:${String(s%60).padStart(2,'0')}`;setBtn()}},250);
 (async()=>{
   if(!gl)return fail('この環境では3D表示を使えません');
   try{setup();const got=[0,0],bar=(i,v)=>{got[i]=v;$('load').firstChild.style.width=(got[0]+got[1])*50+'%'};
