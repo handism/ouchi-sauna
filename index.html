@@ -230,6 +230,16 @@ vec3 flame(vec2 q,float f){ // q: 0..1
   vec3 s=vec3(0);float i=floor(f),k=f-i;
   for(int j=0;j<2;j++){float n=mod(i+float(j),144.);vec2 c=vec2(mod(n,12.),floor(n/12.));vec2 u=(c+clamp(vec2(q.x,1.-q.y),.004,.996))/12.;vec3 v=pow(texture(fl,u).rgb,vec3(2.2))*4.;s+=v*(j==0?1.-k:k);}
   return s;}
+// 炎: 炉の中の奥・薪の上・手前の熾火に、炎の映像を1枚ずつ立てる。どの席からも正面に見えるよう、目のほうへ向ける
+const vec4 FP[6]=vec4[6](vec4(.545,2.31,.27,.49),vec4(.700,2.32,.28,.49),vec4(.610,2.23,.28,.50),vec4(.510,2.14,.17,.45),vec4(.650,2.12,.15,.445),vec4(.745,2.15,.19,.45));   // x, y, 幅, 根元の高さ
+const vec2 FH[6]=vec2[6](vec2(1.05,.62),vec2(.98,.60),vec2(.86,.42),vec2(.80,.24),vec2(.62,.18),vec2(.92,.34));   // 高さ/幅, 明るさ
+vec3 fire(vec3 d,float f){
+  vec3 s=vec3(0);
+  for(int i=0;i<6;i++){vec4 c=FP[i];vec2 v=c.xy-eye.xy,h=normalize(v);float k=dot(d.xy,h);if(k<=0.)continue;vec3 p=eye+d*(dot(v,h)/k);
+    vec2 q=vec2(dot(p.xy-c.xy,vec2(h.y,-h.x))/c.z+.5,(p.z-c.w)/(c.z*FH[i].x));if(q.x<=0.||q.x>=1.||q.y<=0.)continue;if(i%2==1)q.x=1.-q.x;
+    float e=smoothstep(0.,.24,q.x)*smoothstep(1.,.76,q.x)*smoothstep(.432,.465,p.x)*smoothstep(.808,.775,p.x)*smoothstep(2.055,2.085,p.y)*smoothstep(2.44,2.40,p.y)*smoothstep(0.,(i<3?.36:.26)*(1.+.4*sin(q.x*17.+float(i)*2.)+.2*sin(q.x*41.+time*3.)),q.y);q.y=.24+q.y*.76;   // 映像の下のほうには、計算に使った薪の跡が横線で残っているので使わない
+    if(e>0.)s+=flame(q,f+float(i)*37.)*e*FH[i].y;}
+  return s;}
 float line(vec2 p,float a,float r0,float r1,float w,float px){vec2 d=vec2(sin(a),cos(a));float t=dot(p,d),s=abs(dot(p,vec2(d.y,-d.x)));return smoothstep(w+px,w-px,s)*smoothstep(r0-px,r0+px,t)*smoothstep(r1+px,r1-px,t);}
 void main(){
   vec3 d=ray(gl_FragCoord.xy);
@@ -249,10 +259,10 @@ void main(){
   // 12分計の針
   t=(clk.y-eye.y)/d.y;vec2 h=(eye+d*t).xz-clk.xz;float px=t*tanf*1.4/res.y,ink=0.,sh=0.,red=0.;
   if(t>0.&&length(h)<clk.w){ink=max(line(h,hands.x,-.02,.088,.0036,px),smoothstep(.008+px,.008-px,length(h)));red=line(h,hands.y,-.03,.112,.0013,px);vec2 g=h+vec2(-.004,.006);sh=max(line(g,hands.x,-.02,.088,.004,px*3.),line(g,hands.y,-.03,.112,.002,px*3.))*.45;}
-  // 炉の中は光が強すぎて白く飛ぶので、明るい所ほど抑えて、炎より暗くする。強く照らされた床や取っ手にも、火の色を残す
-  b*=m0>0.?vec3(.75,.62,.5)*.040/(.05+b.r*.45):vec3(1.,1.25,2.6)*ada;vec3 e=b*lv.y*flick;if(m0<=0.){float k=max(e.r,max(e.g,e.b));e*=inversesqrt(1.+k*k*7.)*mix(vec3(1),vec3(1.,.62,.30),smoothstep(.02,.45,k));}vec3 col=a*lv.x+e+n*lv.z;
+  // 炉の中は光が強すぎて白く飛ぶので、明るい所ほど抑えて、炎より暗くする。強く照らされた床や取っ手にも、火の色を残す。石や鉄など色のない面は、木の壁より白っぽく浮かないように赤みを保つ
+  b*=m0>0.?vec3(.75,.62,.5)*.040/(.05+b.r*.45):mix(vec3(1.,1.25,2.6),vec3(1.,.70,.50),smoothstep(.20,.33,b.g/max(b.r,1e-5)))*ada;vec3 e=b*lv.y*flick;if(m0<=0.){float k=max(e.r,max(e.g,e.b));e*=inversesqrt(1.+k*k*7.)*mix(vec3(1),vec3(1.,.62,.30),smoothstep(.02,.45,k));}vec3 col=a*lv.x+e+n*lv.z;
   col*=1.-sh;col=mix(col,col*.03,ink);col=mix(col,col*vec3(.75,.05,.03),red);
-  if(m>0.){t=(gy+.19-eye.y)/d.y;p=eye+d*t;vec2 q=vec2((p.x-st.x)/.30+.5,(p.z-.435)/.36);vec3 f=flame(q,ff)*.8+flame(vec2(1.-q.x*.92,q.y*1.12),ff+61.)*.5;f*=vec3(1.,.68,.27)*lv.y*hot*smoothstep(-.02,.16,q.x)*smoothstep(1.02,.80,q.x);col+=f;glow=max(glow,.13*smoothstep(.3,2.,f.r));}
+  if(m>0.){vec3 f=fire(d,ff)*vec3(1.,.68,.27)*lv.y*hot;col+=f;glow=max(glow,.13*smoothstep(.3,2.,f.r));}
   vec4 w=texture(sm,gl_FragCoord.xy/res);
   col=col*w.a+w.rgb;
   o=fin(col,glow*w.a);
@@ -284,11 +294,16 @@ vec3 mirror(vec3 q){
   vec2 u=uvOf(q);if(q.z>.05&&decL(texture(A,u).rgb,mx.x).g>.03)for(int i=0;i<39;i++){vec3 e=blb[i]-eye;float l=length(e),a=.040/l;e/=l;if(dot(q,e)<1.-a*a*.5)continue;
     vec2 c=uvOf(e),k=vec2(6.2832*sqrt(1.-e.z*e.z),PI);float y=(u.y-c.y)*k.y,h=sqrt(max(a*a-y*y,1e-9))/k.x,x=clamp((u.x-c.x)/h*.5+.5,0.,1.);return mix(dusk(vec2(c.x-h,u.y)),dusk(vec2(c.x+h,u.y)),x);}
   return dusk(u);}
+// 外気浴の席から見る浴槽の中: 目からは縁に隠れて見えない所が屈折で見えるので、水風呂の席から描いた絵(真下が中心)を使う
+uniform sampler2D tb;uniform float tbon;
+vec3 inTub(vec3 Q){vec3 e=normalize(Q-vec3(3.3,3.02,.62));vec2 p=e.xy/max(length(e.xy),1e-4)*acos(clamp(-e.z,-1.,1.))/1.39626*.5+.5;float h=1./float(textureSize(tb,0).y);p.y=clamp(p.y*.5,h,.5-h);
+  return decL(texture(tb,p).rgb,mx.x)*lv.x+decL(texture(tb,p+vec2(0,.5)).rgb,mx.z)*lv.z;}
 vec3 water(vec3 d){
   float t=(wz-eye.z)/min(d.z,-1e-4);vec3 P=eye+d*t,n=normalize(vec3(-tubSlope(P.xy),1.));float c=max(dot(-d,n),0.),F=.02+.98*pow(1.-c,5.);
   vec3 q=reflect(d,n);q.z=abs(q.z);q=normalize(q);vec3 lb=bulbs(P,q,tanf*3./res.y)*lv.x,refl=mirror(q)+lb;wglow=smoothstep(.15,1.2,lb.r*F);
   vec3 f=refract(d,n,1./1.33),lo=vec3(tub.x,tub.z,-.60),hi=vec3(tub.y,tub.w,wz),k=(mix(lo,hi,step(0.,f))-P)/(f+sign(f)*1e-5+1e-7);float s=max(min(k.x,min(k.y,k.z)),0.);
-  vec3 Q=P+f*s,b;vec2 bu=uvOf(normalize(Q-eye));if(eye.y<tub.z&&decL(texture(A,bu).rgb,mx.x).g>.22)bu.y+=.0026;b=decL(texture(A,bu).rgb,mx.x)*lv.x+decL(texture(C,bu).rgb,mx.z)*lv.z;   // 浴槽の外から見るとき、外側の照明の線が水中の壁に写らないようにする
+  if(tbon>0.){float j=(-.20-P.z)/f.z;if(P.y+f.y*j<2.95)s=min(s,j);}   // 手前の壁ぎわにある腰掛け
+  vec3 Q=P+f*s,b;if(tbon>0.)b=inTub(Q);else{vec2 bu=uvOf(normalize(Q-eye));b=decL(texture(A,bu).rgb,mx.x)*lv.x+decL(texture(C,bu).rgb,mx.z)*lv.z;}
   float ca=texture(noi,vec3(Q.xy*1.25+Q.z*.6,time*.05)).r+texture(noi,vec3(Q.yx*1.7-Q.z*.5+.4,-time*.04)).r;ca=pow(1.-abs(ca-1.)*1.7,6.);   // 底で揺れる光の網
   b*=exp(-s*vec3(.42,.17,.12))*(.95+max(ca,0.)*.6);
   return mix(b+refl*vec3(.0,.006,.007),refl,F);}
@@ -367,13 +382,13 @@ const drop=t=>t&&gl.deleteTexture(t),use=(b,w,al)=>{if(!b)return null;const t=te
 // 席 k の画像をそろえる。すでに持っている分は読み直さない
 async function loadSeat(k,res,onp){
   const S=cache[k]??={t:null},w=view,P=passes(k,w),old=S.t,same=i=>old&&S.res===res&&S.p[i]===P[i];let n=0;
-  const mask=res!=='1k'&&S.mv!==w,F=views[w].file,sk=w+res,sn=res!=='1k'&&S.sv!==sk,sy=sn&&M.seats[k].sway?.[F],opt=u=>pic(u).catch(()=>null),job=[...P.map((p,i)=>same(i)||!p?null:pic(`${k}_${p}_${res}.webp`)),kind(k)==='sauna'&&!S.z?pic(`${k}_z.png`):null,mask?opt(`${k}_${F}_m.webp`):null,sy?opt(w==='sea'?`${k}_${F}_w.webp`:`env_${F}_w.webp`):null,sy?opt(w==='sea'?`${k}_${F}_b_${res}.webp`:`env_${F}_p.webp`):null,sy&&w==='sea'?opt(`${k}_${F}_l_${res}.webp`):null,...['LAMP',''].map(n=>sn&&M.seats[k].pot?.[F]?opt(`${k}_${n}${F}_pot_${res}.webp`):null),mask&&w==='sea'&&kind(k)!=='sauna'?opt(`${k}_SEA_s.webp`):null];
+  const mask=res!=='1k'&&S.mv!==w,F=views[w].file,sk=w+res,sn=res!=='1k'&&S.sv!==sk,sy=sn&&M.seats[k].sway?.[F],opt=u=>pic(u).catch(()=>null),job=[...P.map((p,i)=>same(i)||!p?null:pic(`${k}_${p}_${res}.webp`)),kind(k)==='sauna'&&!S.z?pic(`${k}_z.png`):null,mask?opt(`${k}_${F}_m.webp`):null,sy?opt(w==='sea'?`${k}_${F}_w.webp`:`env_${F}_w.webp`):null,sy?opt(w==='sea'?`${k}_${F}_b_${res}.webp`:`env_${F}_p.webp`):null,sy&&w==='sea'?opt(`${k}_${F}_l_${res}.webp`):null,...['LAMP',''].map(n=>sn&&M.seats[k].pot?.[F]?opt(`${k}_${n}${F}_pot_${res}.webp`):null),mask&&w==='sea'&&kind(k)!=='sauna'?opt(`${k}_SEA_s.webp`):null,mask&&k==='rest'?opt(`rest_${F}_tub.webp`):null];
   const L=await Promise.all(job.map(p=>Promise.resolve(p).then(v=>{onp?.(++n/job.length);return v})));
   if(S!==cache[k])return L.forEach(b=>b?.close());   // 読み込み中に描画を作り直した
   if(S.t!==old||w!==view){   // 読み込み中に席や景色が変わったら捨てて、まだ必要なら読み直す
     L.forEach(b=>b?.close());if(res!=='1k'&&seat!==k||S.t&&S.v===view&&S.res===res)return;return loadSeat(k,res)}
   S.t=P.map((p,i)=>same(i)?old[i]:use(L[i],1));old?.forEach(t=>S.t.includes(t)||drop(t));
-  if(L[3])S.z=use(L[3],1);if(S.mv!==w){drop(S.m);drop(S.sh);S.sh=use(L[10],1);S.m=use(L[4],1);S.mv=L[4]?w:null}
+  if(L[3])S.z=use(L[3],1);if(S.mv!==w){drop(S.m);drop(S.sh);drop(S.tb);S.sh=use(L[10],1);S.tb=use(L[11]);S.m=use(L[4],1);S.mv=L[4]?w:null}
   if(sn){[S.w,S.g,S.l,S.pa,S.pc].forEach(drop);S.pa=use(L[8],0,1);S.pc=use(L[9],0,1);S.w=use(L[5],1);S.g=use(L[6],1);S.l=use(L[7],1,1);S.sv=sk;S.sf=0}
   S.res=res;S.p=P;S.v=w;
 }
@@ -399,7 +414,7 @@ async function sit(k,quiet,onp){
   }catch(e){if(me!==turn)return;undo();throw e
   }finally{if(me===turn)$('fade').classList.remove('on')}
   if(!quiet&&move)say({top:'上段に移りました。ここがいちばん熱い席です',low:'下段に移りました',left:'左の席に移りました',cold:'水風呂に移りました',rest:'外気浴に移りました'}[k]);
-  for(const j in cache)if(j!==k&&cache[j].t&&cache[j].res!=='1k'){const S=cache[j];S.t.forEach(drop);[S.m,S.sh,S.w,S.g,S.l,S.pa,S.pc].forEach(drop);S.t=S.m=S.sh=S.mv=S.w=S.g=S.l=S.pa=S.pc=S.sv=null}   // 離れた席の大きな画像は手放す
+  for(const j in cache)if(j!==k&&cache[j].t&&cache[j].res!=='1k'){const S=cache[j];S.t.forEach(drop);[S.m,S.sh,S.tb,S.w,S.g,S.l,S.pa,S.pc].forEach(drop);S.t=S.m=S.sh=S.tb=S.mv=S.w=S.g=S.l=S.pa=S.pc=S.sv=null}   // 離れた席の大きな画像は手放す
   if(!quiet&&cache[k].res==='1k')await sharpen(k,me);
 }
 async function look(w){
@@ -545,7 +560,7 @@ function frame(now){
   const sways=P=>{bind(8,P,'sw',S.w||blk);bind(9,P,'pl',S.g||S.t[2]);bind(10,P,'lf',S.l||blk);gl.uniform1f(P.u('two'),S.g&&S.l?1:0);const q=X.sway?.[S.p[2]]||[0,0,1,1],z=S.g?q:[0,0,1,1],k=on?S.sf*(calm.matches?.25:1):0;gl.uniform4f(P.u('swr'),...q);gl.uniform4f(P.u('plr'),...z);
     gl.uniform4f(P.u('swa'),...(sea?[.115*k,.042*k,1.9,0]:[.0120*k,.0085*k,1.65,0]));gl.uniform4f(P.u('puff'),puf.x,puf.y,puf.v===S.v+seat?puf.t:-1,puf.s)};
   if(!inside){
-    for(const p of rips)p.t+=dt;gl.bindFramebuffer(gl.FRAMEBUFFER,HD?HD.f:null);gl.viewport(0,0,W,H);com(PO);gl.uniform2f(PO.u('res'),W,H);bind(0,PO,'A',S.t[0]);bind(1,PO,'C',S.t[2]);water(PO);sways(PO);bind(13,PO,'shm',S.sh||blk);gl.uniform1f(PO.u('shon'),S.sh?1:0);const pr=S.pa&&S.pc&&S.sv===S.v+S.res&&X.pot?.[S.p[2]],q8=pr||[0,0,0,0];bind(11,PO,'pA',S.pa||blk);bind(12,PO,'pC',S.pc||blk);gl.uniform4f(PO.u('pot'),q8[0]/8192,q8[1]/4096,q8[2]/8192,q8[3]/4096);gl.uniform2f(PO.u('pfr'),calm.matches?0:t*12%96,.5-Math.atan((.545-X.eye[2])/(Math.hypot(2.02-X.eye[0],-.75-X.eye[1])+.235))/Math.PI);
+    for(const p of rips)p.t+=dt;gl.bindFramebuffer(gl.FRAMEBUFFER,HD?HD.f:null);gl.viewport(0,0,W,H);com(PO);gl.uniform2f(PO.u('res'),W,H);bind(0,PO,'A',S.t[0]);bind(1,PO,'C',S.t[2]);water(PO);sways(PO);bind(13,PO,'shm',S.sh||blk);gl.uniform1f(PO.u('shon'),S.sh?1:0);bind(14,PO,'tb',S.tb||blk);gl.uniform1f(PO.u('tbon'),S.tb?1:0);const pr=S.pa&&S.pc&&S.sv===S.v+S.res&&X.pot?.[S.p[2]],q8=pr||[0,0,0,0];bind(11,PO,'pA',S.pa||blk);bind(12,PO,'pC',S.pc||blk);gl.uniform4f(PO.u('pot'),q8[0]/8192,q8[1]/4096,q8[2]/8192,q8[3]/4096);gl.uniform2f(PO.u('pfr'),calm.matches?0:t*12%96,.5-Math.atan((.545-X.eye[2])/(Math.hypot(2.02-X.eye[0],-.75-X.eye[1])+.235))/Math.PI);
     const q=new Float32Array(12).fill(-1);rips.forEach((p,i)=>q.set([p.x,p.y,p.t],i*3));gl.uniform3fv(PO.u('rip'),q);gl.uniform4f(PO.u('tub'),2.45,4.15,2.62,4.32);gl.uniform1f(PO.u('wz'),.235);gl.uniform3fv(PO.u('blb'),BULBS);
     gl.uniform1f(PO.u('expo'),EXPO);gl.uniform1f(PO.u('snow'),S.v==='forest'&&!calm.matches?1:0);gl.uniform1f(PO.u('body'),seat==='rest'?(S.v==='forest'?.30:.10):0);gl.drawArrays(gl.TRIANGLES,0,3);return finish(t)}
   gl.bindFramebuffer(gl.FRAMEBUFFER,fb);gl.viewport(0,0,SW,SH);com(PS);gl.uniform2f(PS.u('res'),SW,SH);bind(0,PS,'dep',S.z);bind(1,PS,'noi',noise,gl.TEXTURE_3D);
