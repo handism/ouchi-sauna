@@ -223,6 +223,7 @@ void main(){
 }`;
 const MAIN=HEAD+WATER+SWAY+SNOW+FIN+`
 uniform sampler2D A,B,C,fl,sm;uniform vec4 gz;uniform float gy,ff,hot,heatv,ada,snow;uniform vec4 clk;uniform vec2 hands;uniform vec3 st;uniform vec2 ssz;
+const vec3 DT=vec3(.40,.315,.256);   // 扉の色ガラスを通った光の割合
 vec3 dec(vec3 v,float m){return pow(v,vec3(2.4))*m;}
 vec3 flame(vec2 q,float f){ // q: 0..1
   if(q.x<0.||q.x>1.||q.y<0.||q.y>1.)return vec3(0);
@@ -237,9 +238,12 @@ void main(){
   d=normalize(d+vec3(sin(c.z*46.-time*7.+sin(c.x*31.)*2.),0.,cos(c.x*52.+time*5.+c.z*38.))*hz*.0011);
   vec2 u=uvOf(d);
   vec3 a=dec(texture(A,u).rgb,mx.x);float glow=bulb(a,1.9,2.6);vec3 b=decL(texture(B,u).rgb,mx.y)*vec3(1.,.2,1./30.),n=decL(texture(C,u).rgb,mx.z);
-  vec3 mk=texture(ms,u).rgb;n=sway(u,n,1.-mk.b,asin(d.z),mx.z);if(mk.r>.004)n=mix(n,sea(d,n)*vec3(.92,.93,.92),mk.r);
+  vec3 mk=texture(ms,u).rgb;n=sway(u,n,1.-mk.b,asin(d.z),mx.z);if(mk.r>.004)n=mix(n,sea(d,n)*mix(vec3(.92,.93,.92),DT,mk.g),mk.r);
   if(snow>0.&&d.y>.05){vec2 w0=(eye+d*(2.675-eye.y)/d.y).xz,w1=(eye+d*(2.712-eye.y)/d.y).xz,lo=vec2(-1.2125,1.1075),hi=vec2(-.4875,1.7325);   // 窓の外の雪(窓枠にはかからないように切る)
     if(all(greaterThan(min(w0,w1),lo))&&all(lessThan(max(w0,w1),hi)))n=mix(n,vec3(.62,1.05,2.1),min(flakes(d,1)*1.3,1.)*snow);}
+  if(mk.g>.004){   // 扉のガラスごしの外(緑=ガラスの見えている範囲)。軒下の床には雪を降らせず、灯りはにじませる
+    if(snow>0.){float fx=d.z<0.?eye.x-d.x*eye.z/d.z:99.;n=mix(n,vec3(.62,1.05,2.1)*DT,min(flakes(d,1)*1.3,1.)*snow*mk.g*smoothstep(2.6,5.,fx));}
+    glow=max(glow,mk.g*smoothstep(.7,2.,n.r));}
   float t=(gy-eye.y)/d.y;vec3 p=eye+d*t;float m=step(0.,t)*step(gz.x,p.x)*step(p.x,gz.y)*step(gz.z,p.z)*step(p.z,gz.w);
   vec3 p0=eye+d*(gy-.0145-eye.y)/d.y;float m0=step(0.,t)*step(gz.x,p0.x)*step(p0.x,gz.y)*step(gz.z,p0.z)*step(p0.z,gz.w);m*=m0;   // m0: 扉の枠の内側、m: ガラスごしに見える炉の中
   // 12分計の針
@@ -350,7 +354,7 @@ const drop=t=>t&&gl.deleteTexture(t),use=(b,w,al)=>{if(!b)return null;const t=te
 // 席 k の画像をそろえる。すでに持っている分は読み直さない
 async function loadSeat(k,res,onp){
   const S=cache[k]??={t:null},w=view,P=passes(k,w),old=S.t,same=i=>old&&S.res===res&&S.p[i]===P[i];let n=0;
-  const mask=res!=='1k'&&(w==='sea'||kind(k)!=='sauna')&&S.mv!==w,F=views[w].file,sk=w+res,sn=res!=='1k'&&S.sv!==sk,sy=sn&&M.seats[k].sway?.[F],opt=u=>pic(u).catch(()=>null),job=[...P.map((p,i)=>same(i)||!p?null:pic(`${k}_${p}_${res}.webp`)),kind(k)==='sauna'&&!S.z?pic(`${k}_z.png`):null,mask?opt(`${k}_${F}_m.webp`):null,sy?opt(w==='sea'?`${k}_${F}_w.webp`:`env_${F}_w.webp`):null,sy?opt(w==='sea'?`${k}_${F}_b_${res}.webp`:`env_${F}_p.webp`):null,sy&&w==='sea'?opt(`${k}_${F}_l_${res}.webp`):null,...['LAMP',''].map(n=>sn&&M.seats[k].pot?.[F]?opt(`${k}_${n}${F}_pot_${res}.webp`):null),mask&&w==='sea'&&kind(k)!=='sauna'?opt(`${k}_SEA_s.webp`):null];
+  const mask=res!=='1k'&&S.mv!==w,F=views[w].file,sk=w+res,sn=res!=='1k'&&S.sv!==sk,sy=sn&&M.seats[k].sway?.[F],opt=u=>pic(u).catch(()=>null),job=[...P.map((p,i)=>same(i)||!p?null:pic(`${k}_${p}_${res}.webp`)),kind(k)==='sauna'&&!S.z?pic(`${k}_z.png`):null,mask?opt(`${k}_${F}_m.webp`):null,sy?opt(w==='sea'?`${k}_${F}_w.webp`:`env_${F}_w.webp`):null,sy?opt(w==='sea'?`${k}_${F}_b_${res}.webp`:`env_${F}_p.webp`):null,sy&&w==='sea'?opt(`${k}_${F}_l_${res}.webp`):null,...['LAMP',''].map(n=>sn&&M.seats[k].pot?.[F]?opt(`${k}_${n}${F}_pot_${res}.webp`):null),mask&&w==='sea'&&kind(k)!=='sauna'?opt(`${k}_SEA_s.webp`):null];
   const L=await Promise.all(job.map(p=>Promise.resolve(p).then(v=>{onp?.(++n/job.length);return v})));
   if(S!==cache[k])return L.forEach(b=>b?.close());   // 読み込み中に描画を作り直した
   if(S.t!==old||w!==view){   // 読み込み中に席や景色が変わったら捨てて、まだ必要なら読み直す
