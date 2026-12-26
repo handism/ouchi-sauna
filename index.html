@@ -124,7 +124,8 @@ vec3 shore(vec2 u,vec3 d,vec3 n,float sea){
     foam=max(foam,l*exp(-max(x,0.)/wd)*smoothstep(.02,.22,f)*mix(lace,1.,.55*exp(-max(x,0.)/(.10+ft*.5))*(1.-out_))*(1.-out_*.95));
     film=max(film,l*(1.-out_*.8));}
   float wet=smoothstep(-1.75,-.75,s+(b-.5)*.9);
-  vec3 q=normalize(vec3(d.xy,max(-d.z,.02)+.10)),sk=decL(texture(ev,uvOf(q)).rgb,evm);float F=.02+.98*pow(1.-min(-d.z+.05,1.),5.);
+  vec3 sk=vec3(0);for(int i=0;i<6;i++){float g=(float(i)-2.5)*.17;sk+=decL(texture(ev,uvOf(normalize(vec3(d.x+d.y*g,d.y-d.x*g,max(-d.z,.02)+(i%2==0?.12:.26))))).rgb,evm)/6.;}   // 砂はざらついているので、空を広くぼかして映す
+  float F=.02+.98*pow(1.-min(-d.z+.05,1.),5.);
   vec3 g=mix(n,n*vec3(.43,.40,.40)+sk*F*(.16+.44*film),wet);   // 濡れた砂は暗く、空をうっすら映す
   n=mix(n,g,m.y);
   return mix(n,mix(vec3(.50,.32,.28),vec3(.62,.40,.33),sea),clamp(foam*.9,0.,.85)*k);}
