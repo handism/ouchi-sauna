@@ -271,11 +271,24 @@ vec2 tubSlope(vec2 p){float T=time;vec2 g=vec2(0);float l=.55,a=.0085;
   for(int i=0;i<4;i++){float t=rip[i].z;if(t<0.||t>9.)continue;vec2 v=p-rip[i].xy;float r=length(v)+1e-3;   // 手ですくった波紋
     for(int k=0;k<3;k++){vec2 c=v;if(k==1)c.x=2.*(tub.y-rip[i].x)-v.x;if(k==2)c.y=2.*(tub.w-rip[i].y)-v.y;float q=length(c)+1e-3,x=q-t*.62;vec2 dr=c/q;if(k==1)dr.x=-dr.x;if(k==2)dr.y=-dr.y;g+=dr*.20*cos(x*34.)*exp(-x*x*26.)*exp(-t*.55)/(1.+q*1.6)*(k==0?1.:.5);}}
   return g;}
+// 水面に映る電球: 景色の画像では真っ白な円になってしまうので、電球の実際の位置から、光る芯・ガラス玉・さざ波でにじんだ光を描く
+uniform vec3 blb[39];float wglow=0.;
+vec3 bulbs(vec3 P,vec3 q,float w){
+  vec3 s=vec3(0);for(int i=0;i<39;i++){vec3 v=blb[i]-P;float t=dot(v,q);if(t<0.)continue;v-=q*t;float h=dot(v,v);if(h>.09)continue;
+    float R=.027,z=v.z*v.z,k=w*t/R,e=1.+k*k,r=sqrt(h)/R,l=sqrt(max(h-z*.86,0.))/R;
+    s+=vec3(1.,.50,.17)*9.*smoothstep(1.15+k,.55-k,r)/e+vec3(1.,.72,.40)*150.*exp(-r*r*5./e)/e+vec3(1.,.42,.12)*2.6*exp(-l*1.15);}
+  return s;}
+// 映り込みに使う景色。画像にある電球の円は、左右の縁の景色でなめらかに埋める
+vec3 dusk(vec2 u){return min(decL(texture(A,u).rgb,mx.x),vec3(.12))*lv.x+decL(texture(C,u).rgb,mx.z)*lv.z;}
+vec3 mirror(vec3 q){
+  vec2 u=uvOf(q);if(q.z>.05&&decL(texture(A,u).rgb,mx.x).g>.03)for(int i=0;i<39;i++){vec3 e=blb[i]-eye;float l=length(e),a=.040/l;e/=l;if(dot(q,e)<1.-a*a*.5)continue;
+    vec2 c=uvOf(e),k=vec2(6.2832*sqrt(1.-e.z*e.z),PI);float y=(u.y-c.y)*k.y,h=sqrt(max(a*a-y*y,1e-9))/k.x,x=clamp((u.x-c.x)/h*.5+.5,0.,1.);return mix(dusk(vec2(c.x-h,u.y)),dusk(vec2(c.x+h,u.y)),x);}
+  return dusk(u);}
 vec3 water(vec3 d){
   float t=(wz-eye.z)/min(d.z,-1e-4);vec3 P=eye+d*t,n=normalize(vec3(-tubSlope(P.xy),1.));float c=max(dot(-d,n),0.),F=.02+.98*pow(1.-c,5.);
-  vec3 q=reflect(d,n);q.z=abs(q.z);vec3 refl=pano(normalize(q));
+  vec3 q=reflect(d,n);q.z=abs(q.z);q=normalize(q);vec3 lb=bulbs(P,q,tanf*3./res.y)*lv.x,refl=mirror(q)+lb;wglow=smoothstep(.15,1.2,lb.r*F);
   vec3 f=refract(d,n,1./1.33),lo=vec3(tub.x,tub.z,-.60),hi=vec3(tub.y,tub.w,wz),k=(mix(lo,hi,step(0.,f))-P)/(f+sign(f)*1e-5+1e-7);float s=max(min(k.x,min(k.y,k.z)),0.);
-  vec3 Q=P+f*s,b=pano(normalize(Q-eye));
+  vec3 Q=P+f*s,b;vec2 bu=uvOf(normalize(Q-eye));if(eye.y<tub.z&&decL(texture(A,bu).rgb,mx.x).g>.22)bu.y+=.0026;b=decL(texture(A,bu).rgb,mx.x)*lv.x+decL(texture(C,bu).rgb,mx.z)*lv.z;   // 浴槽の外から見るとき、外側の照明の線が水中の壁に写らないようにする
   float ca=texture(noi,vec3(Q.xy*1.25+Q.z*.6,time*.05)).r+texture(noi,vec3(Q.yx*1.7-Q.z*.5+.4,-time*.04)).r;ca=pow(1.-abs(ca-1.)*1.7,6.);   // 底で揺れる光の網
   b*=exp(-s*vec3(.42,.17,.12))*(.95+max(ca,0.)*.6);
   return mix(b+refl*vec3(.0,.006,.007),refl,F);}
@@ -300,7 +313,7 @@ void main(){
   n=shore(u,d,n,m.x);
   col+=n*lv.z;
   if(ip){float i=floor(pfr.x);vec4 f=mix(leaves(pq,i),leaves(pq,mod(i+1.,96.)),pfr.x-i);col=col*(1.-f.a)+f.rgb;}
-  if(m.y>.004)col=mix(col,water(d),m.y);
+  if(m.y>.004){col=mix(col,water(d),m.y);glow=mix(glow,wglow,m.y);}
   vec3 am=decL(textureLod(C,vec2(.5,.15),0.).rgb,mx.z)*lv.z;
   if(snow>0.)col=mix(col,am*2.1,powder(d,el)*(1.-m.b));
   if(snow>0.)col=mix(col,am*1.25+vec3(.02)*lv.x,flakes(d,0)*snow);
@@ -533,13 +546,15 @@ function frame(now){
     gl.uniform4f(P.u('swa'),...(sea?[.115*k,.042*k,1.9,0]:[.0120*k,.0085*k,1.65,0]));gl.uniform4f(P.u('puff'),puf.x,puf.y,puf.v===S.v+seat?puf.t:-1,puf.s)};
   if(!inside){
     for(const p of rips)p.t+=dt;gl.bindFramebuffer(gl.FRAMEBUFFER,HD?HD.f:null);gl.viewport(0,0,W,H);com(PO);gl.uniform2f(PO.u('res'),W,H);bind(0,PO,'A',S.t[0]);bind(1,PO,'C',S.t[2]);water(PO);sways(PO);bind(13,PO,'shm',S.sh||blk);gl.uniform1f(PO.u('shon'),S.sh?1:0);const pr=S.pa&&S.pc&&S.sv===S.v+S.res&&X.pot?.[S.p[2]],q8=pr||[0,0,0,0];bind(11,PO,'pA',S.pa||blk);bind(12,PO,'pC',S.pc||blk);gl.uniform4f(PO.u('pot'),q8[0]/8192,q8[1]/4096,q8[2]/8192,q8[3]/4096);gl.uniform2f(PO.u('pfr'),calm.matches?0:t*12%96,.5-Math.atan((.545-X.eye[2])/(Math.hypot(2.02-X.eye[0],-.75-X.eye[1])+.235))/Math.PI);
-    const q=new Float32Array(12).fill(-1);rips.forEach((p,i)=>q.set([p.x,p.y,p.t],i*3));gl.uniform3fv(PO.u('rip'),q);gl.uniform4f(PO.u('tub'),2.45,4.15,2.62,4.32);gl.uniform1f(PO.u('wz'),.235);
+    const q=new Float32Array(12).fill(-1);rips.forEach((p,i)=>q.set([p.x,p.y,p.t],i*3));gl.uniform3fv(PO.u('rip'),q);gl.uniform4f(PO.u('tub'),2.45,4.15,2.62,4.32);gl.uniform1f(PO.u('wz'),.235);gl.uniform3fv(PO.u('blb'),BULBS);
     gl.uniform1f(PO.u('expo'),EXPO);gl.uniform1f(PO.u('snow'),S.v==='forest'&&!calm.matches?1:0);gl.uniform1f(PO.u('body'),seat==='rest'?(S.v==='forest'?.30:.10):0);gl.drawArrays(gl.TRIANGLES,0,3);return finish(t)}
   gl.bindFramebuffer(gl.FRAMEBUFFER,fb);gl.viewport(0,0,SW,SH);com(PS);gl.uniform2f(PS.u('res'),SW,SH);bind(0,PS,'dep',S.z);bind(1,PS,'noi',noise,gl.TEXTURE_3D);
   const a=new Float32Array(24).fill(-1);pours.forEach((p,i)=>{a[i*4]=p.t;a[i*4+1]=p.a});gl.uniform4fv(PS.u('pours'),a);gl.uniform1f(PS.u('haze'),haze*(1+push*3));gl.uniform1f(PS.u('wind'),push);gl.uniform3fv(PS.u('air'),views[S.v].air);gl.drawArrays(gl.TRIANGLES,0,3);
   gl.bindFramebuffer(gl.FRAMEBUFFER,HD?HD.f:null);gl.viewport(0,0,W,H);com(PM);gl.uniform1f(PM.u('snow'),S.v==='forest'&&!calm.matches?1:0);gl.uniform2f(PM.u('res'),W,H);S.t.forEach((x,i)=>bind(i,PM,'ABC'[i],x));bind(3,PM,'fl',flameT);bind(4,PM,'sm',ft);water(PM);sways(PM);
   const g=M.glass;gl.uniform4f(PM.u('gz'),g[0],g[1],g[3],g[4]);gl.uniform1f(PM.u('gy'),g[2]);gl.uniform1f(PM.u('ff'),ff);gl.uniform1f(PM.u('hot'),FLAMEK);gl.uniform1f(PM.u('expo'),EXPO);gl.uniform1f(PM.u('ada'),1.6+14*Math.max(0,1-lam)**2);gl.uniform1f(PM.u('heatv'),calm.matches?0:1+heat*2.5);gl.uniform4fv(PM.u('clk'),M.clock);gl.uniform2f(PM.u('hands'),D%720/720*Math.PI*2,D%60/60*Math.PI*2);gl.drawArrays(gl.TRIANGLES,0,3);finish(t);
 }
+// 電球の列: 両端の位置・たるみ・個数から、1個ずつの中心を求める(src/out.py と同じ並び)
+const BULBS=new Float32Array([[2.45,3.3,2.86,7.22,4.38,2.7,.38,9],[2.45,-.55,2.86,7.22,-2.45,2.7,.38,9],[7.22,-2.45,2.7,7.22,1,2.7,.24,6],[7.22,1,2.7,7.22,4.38,2.7,.24,6],[2.45,1.4,2.86,7.22,1,2.7,.36,9]].flatMap(([a,b,c,x,y,z,g,n])=>Array.from({length:n},(_,i)=>{const u=(i+.5)/n;return[mix(a,x,u),mix(b,y,u),mix(c,z,u)-g*4*u*(1-u)-.077]}).flat()));
 const FIREK=6,FLAMEK=.55,EXPO=1.45,GLOW=.8;
 setInterval(()=>{if(!clockEnd)return;const s=Math.ceil((clockEnd-Date.now())/1000);if(s<=0){const[n,m]=plan[kind(seat)];timerReset();bell();say(`${n}分たちました。${m}`)}else{$('time').textContent=`あと ${s/60|0}:${String(s%60).padStart(2,'0')}`;setBtn()}},250);
 (async()=>{
