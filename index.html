@@ -95,19 +95,25 @@ vec2 swell(vec2 p,vec2 h,float along,float lat,out float lost){
   vec2 g=vec2(0),o2=vec2(h.y,-h.x);float v=0.;
   for(int i=0;i<18;i++){vec2 k=WV[i].xy,f=vec2(dot(k,h)*along,dot(k,o2)*lat);float w=exp(-.16*dot(f,f)),a=WA[i];v+=a*a*(1.-w*w)*.5;if(w>.02)g+=normalize(k)*a*w*cos(dot(k,p)-WV[i].z*time+WV[i].w);}
   lost=sqrt(v);return g;}
+// 水面の点から q の向きに映る景色。画像は入り江の中心(3,0)から描いてあるので、その方角の林までの距離(不透明度に入っている)を使って、見える向きを直す
+vec3 ring(vec2 o,vec3 q,float R){float a=dot(q.xy,q.xy)+1e-6,b=dot(o,q.xy);return normalize(vec3(o,0.)+q*((sqrt(max(b*b-a*(dot(o,o)-R*R),0.))-b)/a));}
+float dist(vec3 r){return 10.*exp(texture(ev,vec2(uvOf(r).x,.45)).a*5.2983);}
+vec3 look(vec3 r){return decL(texture(ev,uvOf(r)).rgb,evm);}
 vec3 sea(vec3 d,vec3 pre){
   float t=(seaZ-eye.z)/min(d.z,-1e-4),px=2.*tanf/res.y;vec2 p=(eye+d*t).xy,h=normalize(d.xy);float l1=0.,l2=0.,far=smoothstep(12.,42.,t);
-  vec2 g=vec2(0);if(far<1.)g=slope(p,t*px/max(sqrt(-d.z),.05),l1)*(1.-far);
-  g+=swell(p,h,t*px/max(-d.z,1e-3),t*px,l2)*(.22+.78*far);
+  float lag=smoothstep(13.,-5.,p.y)*smoothstep(90.,30.,t);   // 岸に囲まれた入り江は波が静かで、林が映る
+  vec2 g=vec2(0);if(far<1.)g=slope(p,t*px/max(sqrt(-d.z),.05),l1)*(1.-far)*(1.-.55*lag);
+  g+=swell(p,h,t*px/max(-d.z,1e-3),t*px,l2)*(.22+.78*far)*(1.-.55*lag);
   float ls=mix(l1,l2,far);vec3 n=normalize(vec3(-g,1.));
   // 細かすぎて描けない波のきらめき。流さずに、その場で明滅させる
   float az=atan(d.x,d.y),lt=log(max(t,1.)),gl=(texture(noi,vec3(az*9.,lt*4.6,time*.11)).r-.5)+.6*(texture(noi,vec3(az*23.+.4,lt*11.,time*.19+.5)).r-.5);
   float c=max(dot(-d,n),0.),F=.02+.98*pow(1.-c,5.);vec3 q=reflect(d,n);q.z=abs(q.z)+.012+ls*(.55+1.5*gl*far);q.z=max(q.z,.004);
-  vec3 s=decL(texture(ev,uvOf(normalize(q))).rgb,evm)*.6+decL(texture(ev,uvOf(normalize(q+vec3(0,0,.05)))).rgb,evm)*.4;
-  vec3 up=decL(textureLod(ev,vec2(.5,.12),0.).rgb,evm);F=mix(F,min(F,.72),far*.6);
-  float lag=smoothstep(13.,-5.,p.y)*smoothstep(90.,30.,t);   // 岸に近い入り江は浅く、砂の底で水が明るい。暗い森の映り込みも、さざ波で空の色が混じる
-  s=mix(s,decL(texture(ev,uvOf(normalize(q+vec3(0,0,.55)))).rgb,evm),.34*lag);
-  return mix(s*F*1.02+up*mix(vec3(.014,.022,.025),vec3(.080,.088,.083),lag),pre,smoothstep(350.,1800.,t));}
+  vec2 o=p-vec2(3.,0.);q=normalize(q);float lo=length(o),R=dist(q);R=dist(ring(o,q,max(R,lo*1.08)));
+  float off=max(smoothstep(36.,46.,lo),smoothstep(.88,.97,lo/R));R=max(R,lo*1.03);   // 小島より沖では、島は手前にあって映らない
+  vec3 q1=normalize(q+vec3(0,0,mix(.05,.09,lag))),s=mix(look(ring(o,q,R))*.6+look(ring(o,q1,R))*.4,look(q)*.6+look(q1)*.4,off);
+  if(lag>.01)s=mix(s,(s+look(ring(o,normalize(q+vec3(0,0,.20)),R))+look(ring(o,normalize(q+vec3(0,0,-.10)),R)))/3.,lag*.8);   // さざ波で、縦ににじむ
+  vec3 up=decL(textureLod(ev,vec2(.5,.12),0.).rgb,evm);F=mix(F,min(F,.72),far*.6);F=mix(F,.50+.50*F,lag);   // 静かな入り江は、林の形が読めるよう映り込みを強める
+  return mix(s*F*1.02+up*mix(vec3(.014,.022,.025),vec3(.040,.048,.046),lag)   /* 入り江は浅く、砂の底で水がすこし明るい */,pre,smoothstep(350.,1800.,t));}
 `;
 // 波打ち際: 海岸線からの距離の地図を使い、濡れた砂と、寄せては引く水と泡を描く
 const SHORE=`
@@ -444,7 +450,7 @@ async function loadSeat(k,res,onp){
 }
 const best=k=>{const mem=navigator.deviceMemory||8,touch=matchMedia('(pointer:coarse)').matches;return M.seats[k].hi&&gl.getParameter(gl.MAX_TEXTURE_SIZE)>=8192&&!touch&&mem>=8?'8k':'4k'};
 const mark=(id,k)=>document.querySelectorAll(id+' button').forEach(b=>b.setAttribute('aria-pressed',b.dataset.k===k)),wait=ms=>new Promise(r=>setTimeout(r,ms));
-const env=async()=>{if(!envT&&view==='sea')envT=tex(await pic('env_SEA_1k.webp'),1)};
+const env=async()=>{if(!envT&&view==='sea')envT=tex(await pic('env_SEA_1k.webp'),1,1)};
 const keep=()=>{try{localStorage.setItem('sauna-view',view)}catch{}};
 // 高画質版は読めなくても、粗い画像のまま続ける
 const sharpen=(k,me)=>loadSeat(k,best(k)).catch(e=>{console.warn(e);if(me===turn&&entered)say('高画質の画像を読み込めませんでした。同じ場所を選ぶと、もう一度試します')}).finally(()=>document.documentElement.dataset.ready=1);
