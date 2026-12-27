@@ -105,7 +105,9 @@ vec3 sea(vec3 d,vec3 pre){
   float c=max(dot(-d,n),0.),F=.02+.98*pow(1.-c,5.);vec3 q=reflect(d,n);q.z=abs(q.z)+.012+ls*(.55+1.5*gl*far);q.z=max(q.z,.004);
   vec3 s=decL(texture(ev,uvOf(normalize(q))).rgb,evm)*.6+decL(texture(ev,uvOf(normalize(q+vec3(0,0,.05)))).rgb,evm)*.4;
   vec3 up=decL(textureLod(ev,vec2(.5,.12),0.).rgb,evm);F=mix(F,min(F,.72),far*.6);
-  return mix(s*F*1.02+up*vec3(.014,.022,.025),pre,smoothstep(350.,1800.,t));}
+  float lag=smoothstep(13.,-5.,p.y)*smoothstep(90.,30.,t);   // 岸に近い入り江は浅く、砂の底で水が明るい。暗い森の映り込みも、さざ波で空の色が混じる
+  s=mix(s,decL(texture(ev,uvOf(normalize(q+vec3(0,0,.55)))).rgb,evm),.34*lag);
+  return mix(s*F*1.02+up*mix(vec3(.014,.022,.025),vec3(.080,.088,.083),lag),pre,smoothstep(350.,1800.,t));}
 `;
 // 波打ち際: 海岸線からの距離の地図を使い、濡れた砂と、寄せては引く水と泡を描く
 const SHORE=`
@@ -115,6 +117,7 @@ vec3 shore(vec2 u,vec3 d,vec3 n,float sea){
   vec2 m=texture(shm,vec2(u.x,y)).rg;float s=m.x*9.-3.,k=max(sea,m.y);if(k<.01||s>5.8||s<-2.9)return n;
   float t=(seaZ-eye.z)/min(d.z,-1e-4);vec2 p=(eye+d*t).xy;float ft=clamp(t*2.*tanf/res.y/max(-d.z,.02),.02,1.2);   // ft: 1画素が覆う奥行き(m)
   float a=texture(noi,vec3(p*.021,.13)).r,b=texture(noi,vec3(p*.09,time*.012)).r,c=texture(noi,vec3(p*.31,time*.05)).r*.6+texture(noi,vec3(p*.83,time*.09)).r*.4;
+  vec3 zen=decL(textureLod(ev,vec2(.5,.12),0.).rgb,evm);n+=sea*zen*vec3(.200,.150,.108)*exp(-max(s,0.)*.42)*smoothstep(6.,3.5,s)*(1.-pow(1.-clamp(-d.z,0.,1.),5.));   // 波打ち際の浅い水は、底の砂が透ける
   float foam=0.,film=0.;
   for(int i=0;i<2;i++){   // 周期の違う2組の波。沖で白く崩れ、砂を駆け上がって、ゆっくり引く
     float w=time/(i==0?8.7:13.1)+a*3.2+float(i)*.47,f=fract(w),R=.35+.65*fract(sin(floor(w)*17.3+float(i)*5.)*43.7),in_=smoothstep(0.,.46,f),out_=smoothstep(.46,1.,f);
