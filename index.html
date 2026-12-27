@@ -319,6 +319,19 @@ float powder(vec3 d,float el){
 uniform sampler2D pA,pC;uniform vec4 pot;uniform vec2 pfr;
 vec4 cell(sampler2D s,vec2 q,float i){vec2 z=vec2(textureSize(s,0))/vec2(12.,9.);return texture(s,(vec2(mod(i,12.),floor(i/12.))+clamp(q,.5/z,1.-.5/z))/vec2(12.,9.));}
 vec4 leaves(vec2 q,float i){vec4 a=cell(pA,q,i),c=cell(pC,q,i);return vec4((decL(a.rgb,mx.x)*lv.x+decL(c.rgb,mx.z)*lv.z)*c.a,c.a);}
+// 体から立つ湯気: 胸から足先までの線の上に立ちのぼる薄い霧を、目からたどって足し合わせる。上るほど広がり、風に流れて消える
+vec4 vapor(vec3 d,vec3 am){
+  if(d.z>.30||d.y<-.55)return vec4(0);
+  const vec3 A0=vec3(5.23,.78,.66),AB=vec3(.04,1.02,-.26);float T=1.,dt=.135;vec3 L=vec3(0),
+    sky=mix(vec3(dot(am,vec3(.3,.5,.2))),am,.38)*1.12+vec3(.030,.021,.014)*lv.x;   // 空と雪あかり。水の粒は色を選ばず散らすので、青みを抑える
+  for(int i=0;i<14;i++){   // 目の位置は変わらないので、距離を固定した層で足せばざらつきが出ない
+    vec3 p=eye+d*(.36+float(i)*dt);float k=clamp((p.y-A0.y)/AB.y,0.,1.);vec3 q=p-A0-AB*k;float h=q.z;if(h<-.12||h>1.1)continue;
+    float g=max(h,0.);q.x-=.16*g*g+.05*sin(g*5.-time*.9+k*4.)*g;float r=dot(q.xy,q.xy),w=.17+.22*g,b=exp(-r/(w*w))*smoothstep(-.12,.10,h)*exp(-g*2.1)*smoothstep(1.1,.7,h);if(b<.01)continue;
+    vec3 s=vec3(p.x*1.5-g*.2,p.y*.95,p.z*.40-time*.085);s+=(vec3(texture(noi,s*.7+vec3(.3,.1,time*.012)).r,texture(noi,s*.7+vec3(.8,.6,time*.012)).r,.5)-.5)*vec3(.62,.50,0.);
+    float n=texture(noi,s).r*.62+texture(noi,s*vec3(2.7,2.7,2.3)-vec3(0,0,time*.05)).r*.38;
+    float a=1.-exp(-b*mix(1.25,.50,k)*smoothstep(.43,.70,n)*body*dt*8.5);vec3 e=p-vec3(6.02,.86,.62);
+    L+=T*a*(sky+lv.x*vec3(1.,.52,.22)*.010/(.10+dot(e,e)));T*=1.-a;}
+  return vec4(L,1.-T);}
 void main(){
   vec3 d=ray(gl_FragCoord.xy);
   vec2 u=uvOf(d);vec3 col=decL(texture(A,u).rgb,mx.x);float glow=bulb(col,2.5,5.);col*=lv.x;vec3 n=decL(d.z>.02?smoothSky(u):texture(C,u).rgb,mx.z),m=texture(ms,u).rgb;float el=asin(d.z);
@@ -333,7 +346,7 @@ void main(){
   vec3 am=decL(textureLod(C,vec2(.5,.15),0.).rgb,mx.z)*lv.z;
   if(snow>0.)col=mix(col,am*2.1,powder(d,el)*(1.-m.b));
   if(snow>0.)col=mix(col,am*1.25+vec3(.02)*lv.x,flakes(d,0)*snow);
-  if(body>0.){float w=texture(noi,vec3(d.xy*.42,d.z*.30-time*.035)).r*.6+texture(noi,vec3(d.xy*1.1+.3,d.z*.8-time*.085)).r*.4;col=mix(col,am*.9+vec3(.05,.03,.018)*lv.x,smoothstep(.52,.80,w)*smoothstep(.25,-.65,d.z)*body);}
+  if(body>0.){vec4 v=vapor(d,am);col=col*(1.-v.a)+v.rgb;}
   o=fin(col,glow);
 }`;
 const prog=fs=>{const p=gl.createProgram();for(const [t,s] of [[gl.VERTEX_SHADER,VS],[gl.FRAGMENT_SHADER,fs]]){const h=gl.createShader(t);gl.shaderSource(h,s);gl.compileShader(h);if(!gl.getShaderParameter(h,gl.COMPILE_STATUS))throw Error(gl.getShaderInfoLog(h));gl.attachShader(p,h)}gl.linkProgram(p);const u={};return {p,u:n=>u[n]??=gl.getUniformLocation(p,n)}};
@@ -563,7 +576,7 @@ function frame(now){
   if(!inside){
     for(const p of rips)p.t+=dt;gl.bindFramebuffer(gl.FRAMEBUFFER,HD?HD.f:null);gl.viewport(0,0,W,H);com(PO);gl.uniform2f(PO.u('res'),W,H);bind(0,PO,'A',S.t[0]);bind(1,PO,'C',S.t[2]);water(PO);sways(PO);bind(13,PO,'shm',S.sh||blk);gl.uniform1f(PO.u('shon'),S.sh?1:0);bind(14,PO,'tb',S.tb||blk);gl.uniform1f(PO.u('tbon'),S.tb?1:0);const pr=S.pa&&S.pc&&S.sv===S.v+S.res&&X.pot?.[S.p[2]],q8=pr||[0,0,0,0];bind(11,PO,'pA',S.pa||blk);bind(12,PO,'pC',S.pc||blk);gl.uniform4f(PO.u('pot'),q8[0]/8192,q8[1]/4096,q8[2]/8192,q8[3]/4096);gl.uniform2f(PO.u('pfr'),calm.matches?0:t*12%96,.5-Math.atan((.545-X.eye[2])/(Math.hypot(2.02-X.eye[0],-.75-X.eye[1])+.235))/Math.PI);
     const q=new Float32Array(12).fill(-1);rips.forEach((p,i)=>q.set([p.x,p.y,p.t],i*3));gl.uniform3fv(PO.u('rip'),q);gl.uniform4f(PO.u('tub'),2.45,4.15,2.62,4.32);gl.uniform1f(PO.u('wz'),.235);gl.uniform3fv(PO.u('blb'),BULBS);
-    gl.uniform1f(PO.u('expo'),EXPO);gl.uniform1f(PO.u('snow'),S.v==='forest'&&!calm.matches?1:0);gl.uniform1f(PO.u('body'),seat==='rest'?(S.v==='forest'?.30:.10):0);gl.drawArrays(gl.TRIANGLES,0,3);return finish(t)}
+    gl.uniform1f(PO.u('expo'),EXPO);gl.uniform1f(PO.u('snow'),S.v==='forest'&&!calm.matches?1:0);gl.uniform1f(PO.u('body'),seat==='rest'?(S.v==='forest'?.16:.06):0);gl.drawArrays(gl.TRIANGLES,0,3);return finish(t)}
   gl.bindFramebuffer(gl.FRAMEBUFFER,fb);gl.viewport(0,0,SW,SH);com(PS);gl.uniform2f(PS.u('res'),SW,SH);bind(0,PS,'dep',S.z);bind(1,PS,'noi',noise,gl.TEXTURE_3D);
   const a=new Float32Array(24).fill(-1);pours.forEach((p,i)=>{a[i*4]=p.t;a[i*4+1]=p.a});gl.uniform4fv(PS.u('pours'),a);gl.uniform1f(PS.u('haze'),haze*(1+push*3));gl.uniform1f(PS.u('wind'),push);gl.uniform3fv(PS.u('air'),views[S.v].air);gl.drawArrays(gl.TRIANGLES,0,3);
   gl.bindFramebuffer(gl.FRAMEBUFFER,HD?HD.f:null);gl.viewport(0,0,W,H);com(PM);gl.uniform1f(PM.u('snow'),S.v==='forest'&&!calm.matches?1:0);gl.uniform2f(PM.u('res'),W,H);S.t.forEach((x,i)=>bind(i,PM,'ABC'[i],x));bind(3,PM,'fl',flameT);bind(4,PM,'sm',ft);water(PM);sways(PM);
