@@ -230,6 +230,9 @@ const MAIN=HEAD+WATER+SWAY+SNOW+FIN+`
 uniform sampler2D A,B,C,fl,sm;uniform vec4 gz;uniform float gy,ff,hot,heatv,ada,snow;uniform vec4 clk;uniform vec2 hands;uniform vec3 st;uniform vec2 ssz;
 const vec3 DT=vec3(.40,.315,.256);   // 扉の色ガラスを通った光の割合
 vec3 dec(vec3 v,float m){return pow(v,vec3(2.4))*m;}
+// 火の光を抑えるときの基準: まわりの平均の明るさが、この点の何倍か。1点ごとに抑えると、木目の濃淡までつぶれる。影の境目はまたがない
+float around(vec2 u,float M){float c=texture(B,u).r,s=c,n=1.;for(int i=0;i<10;i++){float a=float(i)*2.4,q=sqrt((float(i)+.7)/10.)*.0042;float v=texture(B,u+q*vec2(cos(a)*.5,sin(a))).r,w=smoothstep(.075,.025,abs(v-c));s+=v*w;n+=w;}
+  return exp2((s/n-c)*log2(1.+M/2e-4));}
 vec3 flame(vec2 q,float f){ // q: 0..1
   if(q.x<0.||q.x>1.||q.y<0.||q.y>1.)return vec3(0);
   vec3 s=vec3(0);float i=floor(f),k=f-i;
@@ -266,7 +269,7 @@ void main(){
   t=(clk.y-eye.y)/d.y;vec2 h=(eye+d*t).xz-clk.xz;float px=t*tanf*1.4/res.y,ink=0.,sh=0.,red=0.;
   if(t>0.&&length(h)<clk.w){ink=max(line(h,hands.x,-.02,.088,.0036,px),smoothstep(.008+px,.008-px,length(h)));red=line(h,hands.y,-.03,.112,.0013,px);vec2 g=h+vec2(-.004,.006);sh=max(line(g,hands.x,-.02,.088,.004,px*3.),line(g,hands.y,-.03,.112,.002,px*3.))*.45;}
   // 炉の外: 強く照らされた床や取っ手にも、火の色を残す。石や鉄など色のない面は、木の壁より白っぽく浮かないように赤みを保つ
-  vec3 e=b*mix(vec3(1.,1.25,2.6),vec3(1.,.70,.50),smoothstep(.20,.33,b.g/max(b.r,1e-5)))*ada*lv.y*flick;float k=max(e.r,max(e.g,e.b));e*=inversesqrt(1.+k*k*7.)*mix(vec3(1),vec3(1.,.62,.30),smoothstep(.02,.45,k));
+  vec3 e=b*mix(vec3(1.,1.25,2.6),vec3(1.,.70,.50),smoothstep(.20,.33,b.g/max(b.r,1e-5)))*ada*lv.y*flick;float k=max(e.r,max(e.g,e.b))*around(u,mx.y);e*=inversesqrt(1.+k*k*7.)*mix(vec3(1),vec3(1.,.62,.30),smoothstep(.02,.45,k));
   // 炉の中: 光が強すぎて白く飛ぶので抑えるが、薪と奥の壁の明暗は残す。炎より暗くし、暗い所ほど熾火の赤に寄せる
   if(mi>0.)e=mix(e,b*mix(vec3(1.,.42,.22),vec3(.80,.62,.46),smoothstep(.1,2.5,b.r))*.022/(1.+b.r*.32)*lv.y*flick,mi);
   vec3 col=a*lv.x+e+n*lv.z;
