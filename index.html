@@ -122,9 +122,10 @@ vec3 shore(vec2 u,vec3 d,vec3 n,float sea){
   for(int i=0;i<2;i++){   // 周期の違う2組の波。沖で白く崩れ、砂を駆け上がって、ゆっくり引く
     float w=time/(i==0?8.7:13.1)+a*3.2+float(i)*.47,f=fract(w),R=.35+.65*fract(sin(floor(w)*17.3+float(i)*5.)*43.7),in_=smoothstep(0.,.46,f),out_=smoothstep(.46,1.,f);
     float e=f<.46?mix(4.6,-R,1.-(1.-in_)*(1.-in_)):mix(-R,.7,out_*out_);e+=(b-.5)*1.1+(c-.5)*.45;
-    float x=s-e,wd=mix(.30,.80,in_)*(1.+1.1*out_),l=smoothstep(-ft*.7-.03,ft*.7+.03,x);
+    float off=smoothstep(.5,1.9,s),x=s-e+off*(c-.5)*1.6,wd=mix(.30,.80,in_)*(1.+1.1*out_)*(1.+off),so=ft*.7+.03+off*.35,l=smoothstep(-so,so,x);   // off: 沖の側。先端を線にせず、まだらにほぐす
+    float brk=smoothstep(.40,.62,texture(noi,vec3(p*.055+float(i)*.31,floor(w)*.37)).r+.16*smoothstep(3.2,.8,s));   // 波は端から端までは崩れない。沖では途切れ途切れ、岸に近いほどつながる
     float th=mix(.40,.60,smoothstep(0.,wd*1.3,x)+out_*.35),lace=smoothstep(th-.09-ft*.12,th+.09+ft*.12,c);   // 泡は先端ほど濃く、後ろと引き際では網目状にほどけて消える
-    foam=max(foam,l*exp(-max(x,0.)/wd)*smoothstep(.02,.22,f)*mix(lace,1.,.55*exp(-max(x,0.)/(.10+ft*.5))*(1.-out_))*(1.-out_*.95));
+    foam=max(foam,l*exp(-max(x,0.)/(wd*(.6+1.3*b)))*smoothstep(.02,.22,f)*mix(lace,1.,.40*exp(-max(x,0.)/(.18+ft*.4))*(1.-out_)*smoothstep(.30,.62,c)*(1.-off))*brk*smoothstep(4.4,2.4,s)*(1.-out_*.95));
     film=max(film,l*(1.-out_*.8));}
   float wet=smoothstep(-1.75,-.75,s+(b-.5)*.9);
   vec3 sk=vec3(0);for(int i=0;i<6;i++){float g=(float(i)-2.5)*.17;sk+=decL(texture(ev,uvOf(normalize(vec3(d.x+d.y*g,d.y-d.x*g,max(-d.z,.02)+(i%2==0?.12:.26))))).rgb,evm)/6.;}   // 砂はざらついているので、空を広くぼかして映す
@@ -244,6 +245,7 @@ vec3 fire(vec3 d,float f){
     float e=smoothstep(0.,.24,q.x)*smoothstep(1.,.76,q.x)*smoothstep(.432,.465,p.x)*smoothstep(.808,.775,p.x)*smoothstep(2.055,2.085,p.y)*smoothstep(2.44,2.40,p.y)*smoothstep(0.,(i<3?.36:.26)*(1.+.4*sin(q.x*17.+float(i)*2.)+.2*sin(q.x*41.+time*3.)),q.y);q.y=.24+q.y*.76;   // 映像の下のほうには、計算に使った薪の跡が横線で残っているので使わない
     if(e>0.)s+=flame(q,f+float(i)*37.)*e*FH[i].y;}
   return s;}
+float inbox(vec2 p,float px,float g){vec2 a=smoothstep(gz.xz-g-px,gz.xz-g+px,p)*smoothstep(gz.yw+g+px,gz.yw+g-px,p);return a.x*a.y;}   // 炉の窓の内側。縁は1画素ぶんぼかし、gだけ外へ広げる
 float line(vec2 p,float a,float r0,float r1,float w,float px){vec2 d=vec2(sin(a),cos(a));float t=dot(p,d),s=abs(dot(p,vec2(d.y,-d.x)));return smoothstep(w+px,w-px,s)*smoothstep(r0-px,r0+px,t)*smoothstep(r1+px,r1-px,t);}
 void main(){
   vec3 d=ray(gl_FragCoord.xy);
@@ -258,15 +260,18 @@ void main(){
   if(mk.g>.004){   // 扉のガラスごしの外(緑=ガラスの見えている範囲)。軒下の床には雪を降らせず、灯りはにじませる
     if(snow>0.){float fx=d.z<0.?eye.x-d.x*eye.z/d.z:99.;n=mix(n,vec3(.62,1.05,2.1)*DT,min(flakes(d,1)*1.3,1.)*snow*mk.g*smoothstep(2.6,5.,fx));}
     glow=max(glow,mk.g*smoothstep(.7,2.,n.r));}
-  float t=(gy-eye.y)/d.y;vec3 p=eye+d*t;float m=step(0.,t)*step(gz.x,p.x)*step(p.x,gz.y)*step(gz.z,p.z)*step(p.z,gz.w);
-  vec3 p0=eye+d*(gy-.0145-eye.y)/d.y;float m0=step(0.,t)*step(gz.x,p0.x)*step(p0.x,gz.y)*step(gz.z,p0.z)*step(p0.z,gz.w);m*=m0;   // m0: 扉の枠の内側、m: ガラスごしに見える炉の中
+  float t=(gy-eye.y)/d.y;vec3 p=eye+d*t;float gp=max(t,0.)*tanf*1.4/res.y,m=step(0.,t)*inbox(p.xz,gp,0.);
+  vec3 p0=eye+d*(gy-.0145-eye.y)/d.y;float m0=step(0.,t)*inbox(p0.xz,gp,0.),mi=step(0.,t)*inbox(p0.xz,gp,.005);m*=m0;   // m0: 扉の枠の内側、mi: 枠の縁の照り返しまで、m: ガラスごしに見える炉の中
   // 12分計の針
   t=(clk.y-eye.y)/d.y;vec2 h=(eye+d*t).xz-clk.xz;float px=t*tanf*1.4/res.y,ink=0.,sh=0.,red=0.;
   if(t>0.&&length(h)<clk.w){ink=max(line(h,hands.x,-.02,.088,.0036,px),smoothstep(.008+px,.008-px,length(h)));red=line(h,hands.y,-.03,.112,.0013,px);vec2 g=h+vec2(-.004,.006);sh=max(line(g,hands.x,-.02,.088,.004,px*3.),line(g,hands.y,-.03,.112,.002,px*3.))*.45;}
-  // 炉の中は光が強すぎて白く飛ぶので、明るい所ほど抑えて、炎より暗くする。強く照らされた床や取っ手にも、火の色を残す。石や鉄など色のない面は、木の壁より白っぽく浮かないように赤みを保つ
-  b*=m0>0.?vec3(.75,.62,.5)*.040/(.05+b.r*.45):mix(vec3(1.,1.25,2.6),vec3(1.,.70,.50),smoothstep(.20,.33,b.g/max(b.r,1e-5)))*ada;vec3 e=b*lv.y*flick;if(m0<=0.){float k=max(e.r,max(e.g,e.b));e*=inversesqrt(1.+k*k*7.)*mix(vec3(1),vec3(1.,.62,.30),smoothstep(.02,.45,k));}vec3 col=a*lv.x+e+n*lv.z;
+  // 炉の外: 強く照らされた床や取っ手にも、火の色を残す。石や鉄など色のない面は、木の壁より白っぽく浮かないように赤みを保つ
+  vec3 e=b*mix(vec3(1.,1.25,2.6),vec3(1.,.70,.50),smoothstep(.20,.33,b.g/max(b.r,1e-5)))*ada*lv.y*flick;float k=max(e.r,max(e.g,e.b));e*=inversesqrt(1.+k*k*7.)*mix(vec3(1),vec3(1.,.62,.30),smoothstep(.02,.45,k));
+  // 炉の中: 光が強すぎて白く飛ぶので抑えるが、薪と奥の壁の明暗は残す。炎より暗くし、暗い所ほど熾火の赤に寄せる
+  if(mi>0.)e=mix(e,b*mix(vec3(1.,.42,.22),vec3(.80,.62,.46),smoothstep(.1,2.5,b.r))*.022/(1.+b.r*.32)*lv.y*flick,mi);
+  vec3 col=a*lv.x+e+n*lv.z;
   col*=1.-sh;col=mix(col,col*.03,ink);col=mix(col,col*vec3(.75,.05,.03),red);
-  if(m>0.){vec3 f=fire(d,ff)*vec3(1.,.68,.27)*lv.y*hot;col+=f;glow=max(glow,.13*smoothstep(.3,2.,f.r));}
+  if(m>0.){vec3 f=fire(d,ff)*vec3(1.,.68,.27)*lv.y*hot;col+=f*m;glow=max(glow,m*.13*smoothstep(.3,2.,f.r));}
   vec4 w=texture(sm,gl_FragCoord.xy/res);
   col=col*w.a+w.rgb;
   o=fin(col,glow*w.a);
@@ -324,7 +329,7 @@ vec4 cell(sampler2D s,vec2 q,float i){vec2 z=vec2(textureSize(s,0))/vec2(12.,9.)
 vec4 leaves(vec2 q,float i){vec4 a=cell(pA,q,i),c=cell(pC,q,i);return vec4((decL(a.rgb,mx.x)*lv.x+decL(c.rgb,mx.z)*lv.z)*c.a,c.a);}
 // 体から立つ湯気: 胸から足先までの線の上に立ちのぼる薄い霧を、目からたどって足し合わせる。上るほど広がり、風に流れて消える
 vec4 vapor(vec3 d,vec3 am){
-  if(d.z>.30||d.y<-.55)return vec4(0);
+  float cut=smoothstep(.62,.12,d.z)*smoothstep(-.55,-.15,d.y);if(cut<=0.)return vec4(0);   // 上と後ろへ向かって、切れ目を見せずに薄れさせる
   const vec3 A0=vec3(5.23,.78,.66),AB=vec3(.04,1.02,-.26);float T=1.,dt=.135;vec3 L=vec3(0),
     sky=mix(vec3(dot(am,vec3(.3,.5,.2))),am,.38)*1.12+vec3(.030,.021,.014)*lv.x;   // 空と雪あかり。水の粒は色を選ばず散らすので、青みを抑える
   for(int i=0;i<14;i++){   // 目の位置は変わらないので、距離を固定した層で足せばざらつきが出ない
@@ -332,7 +337,7 @@ vec4 vapor(vec3 d,vec3 am){
     float g=max(h,0.);q.x-=.16*g*g+.05*sin(g*5.-time*.9+k*4.)*g;float r=dot(q.xy,q.xy),w=.17+.22*g,b=exp(-r/(w*w))*smoothstep(-.12,.10,h)*exp(-g*2.1)*smoothstep(1.1,.7,h);if(b<.01)continue;
     vec3 s=vec3(p.x*1.5-g*.2,p.y*.95,p.z*.40-time*.085);s+=(vec3(texture(noi,s*.7+vec3(.3,.1,time*.012)).r,texture(noi,s*.7+vec3(.8,.6,time*.012)).r,.5)-.5)*vec3(.62,.50,0.);
     float n=texture(noi,s).r*.62+texture(noi,s*vec3(2.7,2.7,2.3)-vec3(0,0,time*.05)).r*.38;
-    float a=1.-exp(-b*mix(1.25,.50,k)*smoothstep(.43,.70,n)*body*dt*8.5);vec3 e=p-vec3(6.02,.86,.62);
+    float a=1.-exp(-b*mix(1.25,.50,k)*smoothstep(.43,.70,n)*body*cut*dt*8.5);vec3 e=p-vec3(6.02,.86,.62);
     L+=T*a*(sky+lv.x*vec3(1.,.52,.22)*.010/(.10+dot(e,e)));T*=1.-a;}
   return vec4(L,1.-T);}
 void main(){
