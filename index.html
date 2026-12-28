@@ -166,13 +166,16 @@ vec3 sway(vec2 u,vec3 n,float vis,float el,float M){
   return mix(max(n+(A1-A0)*vis,0.),A1,smoothstep(.9,1.,vis)*smoothstep(.1,.5,c.z));}
 `;
 const SNOW=`
-float flakes(vec3 d,int near){
+float flr=0.;   // 見えている粒までの距離(重みつきの平均)
+float open_(vec3 P);
+float flakes(vec3 d,int near,float T){   // T: その向きで最初に物に当たるまでの距離。それより奥の粒は描かない
   float az=atan(d.x,d.y)/(2.*PI)+.5,el=d.z/max(length(d.xy),.12),ce=inversesqrt(1.+el*el),s=0.;   // ce: 見下ろすと縦の目盛りが詰まるぶんを戻し、粒を丸く保つ
-  for(int i=near;i<6;i++){float r=1.3+float(i)*1.25,N=floor(r*13.);vec2 p=vec2(az*N+.25*sin(time*.35+float(i)*2.+el*1.5),el*N/6.2832+time*(.62+.07*float(i))*N/6.2832/r+float(i)*7.3);
+  for(int i=near;i<6;i++){float r=i<0?.72:1.3+float(i)*1.25,D=r/max(length(d.xy),.12);if(D>T)break;float N=floor(r*13.);vec2 p=vec2(az*N+.25*sin(time*.35+float(i)*2.+el*1.5),el*N/6.2832+time*(.62+.07*float(i))*N/6.2832/r+float(i)*7.3);
     vec2 c=floor(p),f=p-c;c.x=mod(c.x,N);vec3 h=fract(sin(vec3(dot(c,vec2(127.1,311.7)),dot(c,vec2(269.5,183.3)),dot(c,vec2(419.2,371.9)))+float(i))*43758.5453);
-    float sz=N/6.2832/r*(.011+.012*h.z),nr=smoothstep(3.4,1.3,r);vec2 q=(f-.2-.6*h.xy)*vec2(1.,ce);float w=length(q);
+    float sz=N/6.2832/r*(.011+.012*h.z)*(i<0?.5:1.),nr=smoothstep(3.4,1.3,r);vec2 q=(f-.2-.6*h.xy)*vec2(1.,ce);float w=length(q);
     if(nr>0.&&w<sz*2.){float a=atan(q.y,q.x+1e-6)+time*(h.x-.5)*1.6;w*=1.+nr*(.20*sin(a*2.+h.y*6.)+.16*sin(a*3.+h.x*9.)+.08*sin(a*7.+h.y*20.));sz*=1.-.40*nr;}   // 近くの粒は、いびつな綿雪がゆっくり回り、ピントが外れてぼける
-    s+=step(.45,h.z)*smoothstep(sz*(1.+.7*nr),sz*.25*(1.-nr),w)*(.75-.06*float(i))*(1.-.42*nr);}
+    float b=step(.45,h.z)*smoothstep(sz*(1.+.7*nr),sz*.25*(1.-nr),w)*(.75-.06*float(i))*(1.-.42*nr);if(b>0.){b*=open_(eye+d*D);s+=b;flr+=b*D;}}
+  flr/=max(s,1e-4);
   return min(s,1.)*smoothstep(3.5,1.6,abs(el));}
 `;
 const AGX=`vec3 agx(vec3 v){
@@ -258,6 +261,7 @@ vec3 fire(vec3 E,vec3 d,float f){   // E: 見る位置。鏡に映る炎は、�
 float inbox(vec2 p,float px,float g){vec2 a=smoothstep(gz.xz-g-px,gz.xz-g+px,p)*smoothstep(gz.yw+g+px,gz.yw+g-px,p);return a.x*a.y;}   // 炉の窓の内側。縁は1画素ぶんぼかし、gだけ外へ広げる
 `;
 const MAIN=HEAD+WATER+SWAY+SNOW+FLAME+FIN+`
+float open_(vec3 P){return 1.;}
 uniform sampler2D A,B,C,sm,dl;uniform vec4 dlr;uniform float heatv,ada,snow;uniform vec4 clk;uniform vec2 hands;uniform vec3 st;uniform vec2 ssz;
 const vec3 DT=vec3(.40,.315,.256);   // 扉の色ガラスを通った光の割合
 vec3 dec(vec3 v,float m){return pow(v,vec3(2.4))*m;}
@@ -275,9 +279,9 @@ void main(){
   vec3 mk=texture(ms,u).rgb;n=sway(u,n,1.-mk.b,asin(d.z),mx.z);if(mk.r>.004)n=mix(n,sea(d,n)*mix(vec3(.92,.93,.92),DT,mk.g),mk.r);
   vec2 dq=(u-dlr.xy)/(dlr.zw-dlr.xy);if(dlr.z>0.&&all(greaterThan(dq,vec2(0)))&&all(lessThan(dq,vec2(1))))n+=decL(texture(dl,dq).rgb,2.5)*lv.x*(1.-mk.r);   // 扉の外の灯り。屋外の席と同じく、照明のつまみに合わせる
   if(snow>0.&&d.y>.05){vec2 w0=(eye+d*(2.675-eye.y)/d.y).xz,w1=(eye+d*(2.712-eye.y)/d.y).xz,lo=vec2(-1.2125,1.1075),hi=vec2(-.4875,1.7325);   // 窓の外の雪(窓枠にはかからないように切る)
-    if(all(greaterThan(min(w0,w1),lo))&&all(lessThan(max(w0,w1),hi)))n=mix(n,vec3(.62,1.05,2.1),min(flakes(d,1)*1.3,1.)*snow);}
+    if(all(greaterThan(min(w0,w1),lo))&&all(lessThan(max(w0,w1),hi)))n=mix(n,vec3(.62,1.05,2.1),min(flakes(d,1,99.)*1.3,1.)*snow);}
   if(mk.g>.004){   // 扉のガラスごしの外(緑=ガラスの見えている範囲)。軒下の床には雪を降らせず、灯りはにじませる
-    if(snow>0.){float fx=d.z<0.?eye.x-d.x*eye.z/d.z:99.;n=mix(n,vec3(.62,1.05,2.1)*DT,min(flakes(d,1)*1.3,1.)*snow*mk.g*smoothstep(2.6,5.,fx));}
+    if(snow>0.){float fx=d.z<0.?eye.x-d.x*eye.z/d.z:99.;n=mix(n,vec3(.62,1.05,2.1)*DT,min(flakes(d,1,99.)*1.3,1.)*snow*mk.g*smoothstep(2.6,5.,fx));}
     glow=max(glow,mk.g*smoothstep(.7,2.,n.r));}
   float t=(gy-eye.y)/d.y;vec3 p=eye+d*t;float gp=max(t,0.)*tanf*1.4/res.y,m=step(0.,t)*inbox(p.xz,gp,0.);
   vec3 p0=eye+d*(gy-.0145-eye.y)/d.y;float m0=step(0.,t)*inbox(p0.xz,gp,0.),mi=step(0.,t)*inbox(p0.xz,gp,.005);m*=m0;   // m0: 扉の枠の内側、mi: 枠の縁の照り返しまで、m: ガラスごしに見える炉の中
@@ -345,6 +349,21 @@ vec3 water(vec3 d){
   float ca=texture(noi,vec3(Q.xy*1.25+Q.z*.6,time*.05)).r+texture(noi,vec3(Q.yx*1.7-Q.z*.5+.4,-time*.04)).r;ca=pow(1.-abs(ca-1.)*1.7,6.);   // 底で揺れる光の網
   b*=exp(-s*vec3(.42,.17,.12))*(.95+max(ca,0.)*.6);
   return mix(b+refl*vec3(.0,.006,.007),refl,F);}
+// 降る雪の手前にある物。床・小屋・屋根・浴槽・椅子・テーブル・鉢を箱で表し、最初に当たるまでの距離を返す
+float slab(vec3 e,vec3 d,vec3 a,vec3 b){vec3 v=1./(d+vec3(1e-6)),p=(a-e)*v,q=(b-e)*v,l=min(p,q),h=max(p,q);float n=max(max(l.x,l.y),max(l.z,0.));return min(h.x,min(h.y,h.z))>n?n:99.;}
+float solid(vec3 d){
+  float z=min(d.z,-1e-4),T=-eye.z/z;vec2 p=eye.xy+d.xy*T;if(p.x<1.6||p.x>7.39||p.y<-2.63||p.y>4.56)T=(-.30-eye.z)/z;   // デッキの外は、少し低い雪原
+  T=min(T,slab(eye,d,vec3(-1.73,-.27,-.2),vec3(1.76,3.,2.7)));T=min(T,slab(eye,d,vec3(2.3,2.51,0.),vec3(4.3,4.43,.30)));
+  T=min(T,slab(eye-vec3(0,0,.064*eye.x),d-vec3(0,0,.064*d.x),vec3(-2.55,-.75,2.72),vec3(2.5,3.4,2.98)));   // 傾いた屋根
+  for(int i=0;i<2;i++){float x=i==0?5.18:6.60;T=min(T,slab(eye,d,vec3(x-.40,.62,0.),vec3(x+.40,1.82,.40)));T=min(T,slab(eye+vec3(0,0,eye.y),d+vec3(0,0,d.y),vec3(x-.36,-.02,.92),vec3(x+.36,.55,1.02)));}   // 座面と背もたれ
+  T=min(T,slab(eye,d,vec3(5.68,.67,.40),vec3(6.18,1.17,.48)));return min(T,slab(eye,d,vec3(1.86,-1.,0.),vec3(2.3,-.55,.55)));}
+float open_(vec3 P){return P.y>-.75&&P.y<3.4&&P.z<2.75+.064*P.x?smoothstep(2.35,2.6,P.x):1.;}   // 軒の下には降らない
+// 雪の粒に当たる灯り: 軒下のランプ、浴槽の灯り、すぐ近くの電球。強さは、描いた床の明るさに合わせた値
+vec3 warm(vec3 P){
+  vec3 v=P-vec3(2.15,.55,2.35),s=vec3(.525,.396,.314)/(dot(v,v)+.02);
+  if(P.y<2.5)for(int i=0;i<4;i++){v=P-vec3(2.63+.46*float(i),2.5,.265);s+=vec3(.087,.059,.040)/(dot(v,v)+.03);}
+  for(int i=0;i<39;i++){v=P-blb[i];s+=vec3(1.,.55,.24)*.006/(dot(v,v)+.01);}
+  return s;}
 // 枝から落ちる雪: 塊がほどけながら落ち、粉になって風に流れる
 float powder(vec3 d,float el){
   if(puff.z<0.||puff.z>7.)return 0.;float t=puff.z,az=atan(d.x,d.y)/6.2832+.5-puff.x;az-=floor(az+.5);
@@ -388,7 +407,7 @@ void main(){
   if(m.y>.004){col=mix(col,water(d),m.y);glow=mix(glow,wglow,m.y);}
   vec3 am=decL(textureLod(C,vec2(.5,.15),0.).rgb,mx.z)*lv.z;
   if(snow>0.)col=mix(col,am*2.1,powder(d,el)*(1.-m.b));
-  if(snow>0.)col=mix(col,am*1.25+vec3(.02)*lv.x,flakes(d,0)*snow);
+  if(snow>0.){float f=flakes(d,-1,solid(d))*snow;if(f>.002)col=mix(col,am*1.25+warm(eye+d*flr)*lv.x/1.7,f);}
   if(sn>0)col=spill(col,am);
   if(body>0.){vec4 v=vapor(d,am);col=col*(1.-v.a)+v.rgb;}
   o=fin(col,glow);
