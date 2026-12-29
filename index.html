@@ -257,8 +257,8 @@ vec3 fire(vec3 E,vec3 d,float f){   // E: 見る位置。鏡に映る炎は、�
   vec3 s=vec3(0);
   for(int i=0;i<6;i++){vec4 c=FP[i];vec2 v=c.xy-E.xy,h=normalize(v);float k=dot(d.xy,h);if(k<=0.)continue;vec3 p=E+d*(dot(v,h)/k);
     vec2 q=vec2(dot(p.xy-c.xy,vec2(h.y,-h.x))/c.z+.5,(p.z-c.w)/(c.z*FH[i].x));if(q.x<=0.||q.x>=1.||q.y<=0.)continue;if(i%2==1)q.x=1.-q.x;
-    float e=smoothstep(0.,.24,q.x)*smoothstep(1.,.76,q.x)*smoothstep(.432,.465,p.x)*smoothstep(.808,.775,p.x)*smoothstep(2.055,2.085,p.y)*smoothstep(2.44,2.40,p.y)*smoothstep(0.,(i<3?.36:.26)*(1.+.4*sin(q.x*17.+float(i)*2.)+.2*sin(q.x*41.+time*3.)),q.y);q.y=.24+q.y*.76;   // 映像の下のほうには、計算に使った薪の跡が横線で残っているので使わない
-    if(e>0.)s+=flame(q,f+float(i)*37.)*e*FH[i].y;}
+    float e=smoothstep(0.,.24,q.x)*smoothstep(1.,.76,q.x)*smoothstep(.432,.465,p.x)*smoothstep(.808,.775,p.x)*smoothstep(2.055,2.085,p.y)*smoothstep(2.44,2.40,p.y)*smoothstep(0.,(i<3?.36:.26)*(1.+.4*sin(q.x*17.+float(i)*2.)+.2*sin(q.x*41.+time*3.)),q.y);float tip=smoothstep(i<3?.78:.50,1.,q.y+.05*sin(q.x*19.+time*2.3+float(i)*2.));e*=smoothstep(1.,i<3?.93:.80,q.y);q.y=.24+q.y*.76;   // 映像の下のほうには、計算に使った薪の跡が横線で残っているので使わない
+    if(e>0.){vec3 v=flame(q,f+float(i)*37.);s+=v*smoothstep(tip*1.8-1.4,tip*1.8+.001,v.r)*e*FH[i].y;}}   // tip: 映像は上の端で炎が切れているので、上へ行くほど薄い炎から消して、舌の形で終わらせる
   return s;}
 float inbox(vec2 p,float px,float g){vec2 a=smoothstep(gz.xz-g-px,gz.xz-g+px,p)*smoothstep(gz.yw+g+px,gz.yw+g-px,p);return a.x*a.y;}   // 炉の窓の内側。縁は1画素ぶんぼかし、gだけ外へ広げる
 `;
@@ -297,7 +297,8 @@ void main(){
   if(mi>0.)e=mix(e,b*mix(vec3(1.,.42,.22),vec3(.80,.62,.46),smoothstep(.1,2.5,b.r))*.022/(1.+b.r*.32)*lv.y*flick,mi);
   if(mk.g>.004&&d.y>-.9){   // 扉のガラスに映る炉の窓: 扉(x=1.5)の向こうに裏返した目から見て、動く炎を描く
     vec3 E=vec3(3.-eye.x,eye.yz),r=vec3(-d.x,d.yz);float q=(gy-E.y)/r.y;vec3 z=E+r*q;float w=q>0.?inbox(z.xz,q*tanf*1.4/res.y,0.)*mk.g:0.;
-    if(w>0.){e*=1.-.80*w;e+=fire(E,r,ff)*vec3(1.,.68,.27)*lv.y*hot*.075*w;}}
+    float wi=q>0.?inbox(z.xz,q*tanf*1.4/res.y,.042)*mk.g:0.;
+    if(wi>0.)e=mix(e,(b*vec3(1.,.55,.26)*mix(.22,.42,dim)+fire(E,r,ff)*vec3(1.,.68,.27)*hot*mix(.075,.26,dim)*smoothstep(.0006,.0030,b.r)*w)*lv.y*flick,wi);}   // 窓の中は、部屋の明るさ合わせ(ada)に通すと薄茶の板に見えるので、熾火の色のまま暗く敷く。最後の項は、手前の取っ手の影
   vec3 col=a*lv.x+e+n*lv.z;
   col*=1.-sh;col=mix(col,col*.03,ink);col=mix(col,col*vec3(.75,.05,.03),red);
   if(m>0.){vec3 f=fire(eye,d,ff)*vec3(1.,.68,.27)*lv.y*hot;col+=f*m;glow=max(glow,m*.13*smoothstep(.3,2.,f.r));}
@@ -389,7 +390,7 @@ vec4 leaves(vec2 q,float i){vec4 a=cell(pA,q,i),c=cell(pC,q,i);return vec4((decL
 vec4 vapor(vec3 d,vec3 am){
   float cut=smoothstep(.62,.12,d.z)*smoothstep(-.55,-.15,d.y);if(cut<=0.)return vec4(0);   // 上と後ろへ向かって、切れ目を見せずに薄れさせる
   const vec3 A0=vec3(5.23,.78,.66),AB=vec3(.04,1.02,-.26);float T=1.,dt=.135;vec3 L=vec3(0),
-    sky=mix(vec3(dot(am,vec3(.3,.5,.2))),am,.38)*1.12+vec3(.030,.021,.014)*lv.x;   // 空と雪あかり。水の粒は色を選ばず散らすので、青みを抑える
+    sky=mix(vec3(dot(am,vec3(.3,.5,.2))),am,mix(.90,.38,min(lv.x,1.)))*1.12+vec3(.030,.021,.014)*lv.x;   // 空と雪あかり。灯りがあるときは白く、消したときは空の色のまま(白に寄せると、青い景色の中で桃色に見える)
   for(int i=0;i<14;i++){   // 目の位置は変わらないので、距離を固定した層で足せばざらつきが出ない
     vec3 p=eye+d*(.36+float(i)*dt);float k=clamp((p.y-A0.y)/AB.y,0.,1.);vec3 q=p-A0-AB*k;float h=q.z;if(h<-.12||h>1.1)continue;
     float g=max(h,0.);q.x-=.16*g*g+.05*sin(g*5.-time*.9+k*4.)*g;float r=dot(q.xy,q.xy),w=.17+.22*g,b=exp(-r/(w*w))*smoothstep(-.12,.10,h)*exp(-g*2.1)*smoothstep(1.1,.7,h);if(b<.01)continue;
@@ -409,9 +410,9 @@ void main(){
   col+=n*lv.z;
   vec2 fq=(u-frr.xy)/(frr.zw-frr.xy);
   if(frr.z>0.&&all(greaterThan(fq,vec2(0)))&&all(lessThan(fq,vec2(1)))){   // 扉ごしに見える火の明かりと、炉の窓の炎。照明を消すと目が慣れて明るく見える
-    float t=(gy-eye.y)/d.y;vec3 p=eye+d*t;float w=eye.y<gy&&d.y>0.?inbox(p.xz,t*tanf*1.4/res.y,0.):0.;
-    vec3 e=decL(texture(fr,fq).rgb,.6)*vec3(1.,.34,.10)*lv.y*flick*mix(1.2,3.2,dim);float k=max(e.r,e.g);e*=inversesqrt(1.+k*k*2.5)*(1.-.72*w);
-    if(w>0.){vec3 f=fire(eye,d,ff)*vec3(1.,.68,.27)*lv.y*hot*.42;e+=f*w;glow=max(glow,w*.13*smoothstep(.2,1.2,f.r));}
+    float t=(gy-eye.y)/d.y;vec3 p=eye+d*t;float w=eye.y<gy&&d.y>0.?inbox(p.xz,t*tanf*1.4/res.y,0.):0.,wi=eye.y<gy&&d.y>0.?inbox(p.xz,t*tanf*1.4/res.y,.042):0.;   // wi: 窓枠の内側の縁まで
+    vec3 b=decL(texture(fr,fq).rgb,.6),e=b*vec3(1.,.31,.14)*lv.y*flick*mix(1.2,3.2,dim);float k=max(e.r,e.g);e*=inversesqrt(1.+k*k*2.5);
+    if(wi>0.){vec3 f=fire(eye,d,ff)*vec3(1.,.68,.27)*lv.y*hot*.5*smoothstep(.001,.006,b.r);e=mix(e,b*vec3(1.,.14,.016)*.6*lv.y*flick+f*w,wi);glow=max(glow,w*.13*smoothstep(.2,1.2,f.r));}
     col+=e;}
   if(ip){float i=floor(pfr.x);vec4 f=mix(leaves(pq,i),leaves(pq,mod(i+1.,96.)),pfr.x-i);col=col*(1.-f.a)+f.rgb;}
   if(m.y>.004){col=mix(col,water(d),m.y);glow=mix(glow,wglow,m.y);}
