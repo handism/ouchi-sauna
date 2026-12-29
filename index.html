@@ -247,6 +247,15 @@ void main(){
   }
   o=vec4(L,T);
 }`;
+// 湯気のならし: 粗い画像で足し合わせた湯気には、粒をずらした跡が布目のような網目で残る。まわり5×5でならして消す。煙突やかごの輪郭はまたがない
+const SMOOTH=HEAD+`
+uniform sampler2D sm,dep;
+float far(vec2 f){return min(texture(dep,uvOf(ray(f))).r*6.,5.);}
+void main(){
+  ivec2 p=ivec2(gl_FragCoord.xy),m=textureSize(sm,0)-1;vec4 s=vec4(0);float n=0.,z=far(gl_FragCoord.xy);
+  for(int i=-2;i<3;i++)for(int j=-2;j<3;j++){vec2 v=vec2(i,j);float w=exp(-dot(v,v)*.16-abs(far(gl_FragCoord.xy+v)-z)*6.);s+=texelFetch(sm,clamp(p+ivec2(i,j),ivec2(0),m),0)*w;n+=w;}
+  o=s/n;
+}`;
 // 炉の中の炎。室内と、屋外の席から扉ごしに見える炉の窓で使う
 const FLAME=`
 uniform sampler2D fl;uniform vec4 gz;uniform float gy,ff,hot,dim;
@@ -282,7 +291,11 @@ void main(){
   vec3 s=st-eye;float along=dot(s,d);vec3 c=eye+d*along-st;float hz=exp(-dot(c.xy,c.xy)*14.)*smoothstep(-.12,.1,c.z)*exp(-max(c.z,0.)*1.5)*heatv;
   d=normalize(d+vec3(sin(c.z*46.-time*7.+sin(c.x*31.)*2.),0.,cos(c.x*52.+time*5.+c.z*38.))*hz*.0011);
   vec2 u=uvOf(d);
-  vec3 a=dec(texture(A,u).rgb,mx.x);float glow=bulb(a,1.9,2.6);vec3 b=decL(texture(B,u).rgb,mx.y)*vec3(1.,.2,1./30.),n=decL(texture(C,u).rgb,mx.z);
+  vec3 a=dec(texture(A,u).rgb,mx.x);float glow=bulb(a,1.9,2.6)*smoothstep(0.,.07,lv.x);vec3 b=decL(texture(B,u).rgb,mx.y)*vec3(1.,.2,1./30.),n=decL(texture(C,u).rgb,mx.z);
+  if(d.z>.05)for(int i=0;i<2;i++){   // 天井の埋め込み灯のガラス: 光を消した画像では真っ黒な穴になるので、枠と天井に当たっている光で、すりガラスの面を描く
+    vec2 l=i==0?vec2(.25,1.25):vec2(-.75,1.5);float q=(2.2455-eye.z)/d.z,g=q*tanf*1.4/res.y/d.z,r=length((eye+d*q).xy-l),k=smoothstep(.024+g,.024-g,r);if(k<=0.)continue;
+    vec3 bs=vec3(0),ns=vec3(0);for(int j=0;j<8;j++){float h=float(j)*.7854;vec2 v=uvOf(normalize(vec3(l+(j%2==0?.031:.058)*vec2(cos(h),sin(h)),2.2455)-eye));bs+=decL(texture(B,v).rgb,mx.y)/8.;ns+=decL(texture(C,v).rgb,mx.z)/8.;}
+    k*=mix(.62,.40,smoothstep(.015,.024,r));b+=bs*vec3(1.,.2,1./30.)*vec3(1.,1.25,1.25)*k;n+=ns*k;}
   vec3 mk=texture(ms,u).rgb;n=sway(u,n,1.-mk.b,asin(d.z),mx.z);if(mk.r>.004)n=mix(n,sea(d,n)*mix(vec3(.92,.93,.92),DT,mk.g),mk.r);
   vec2 dq=(u-dlr.xy)/(dlr.zw-dlr.xy);if(dlr.z>0.&&all(greaterThan(dq,vec2(0)))&&all(lessThan(dq,vec2(1))))n+=decL(texture(dl,dq).rgb,2.5)*lv.x*(1.-mk.r);   // 扉の外の灯り。屋外の席と同じく、照明のつまみに合わせる
   if(snow>0.&&d.y>.05){vec2 w0=(eye+d*(2.675-eye.y)/d.y).xz,w1=(eye+d*(2.712-eye.y)/d.y).xz,lo=vec2(-1.2125,1.1075),hi=vec2(-.4875,1.7325);   // 窓の外の雪(窓枠にはかからないように切る)
@@ -342,6 +355,16 @@ vec3 bulbs(vec3 P,vec3 q,float w){
   return s;}
 // 映り込みに使う景色。画像にある電球の円は、左右の縁の景色でなめらかに埋める
 vec3 dusk(vec2 u){return min(decL(texture(A,u).rgb,mx.x),vec3(.12))*lv.x+decL(texture(C,u).rgb,mx.z)*lv.z;}
+// 消した電球のガラス: 光を消した画像では真っ黒な玉になるので、向こうの空が透け、縁が暗く締まり、夕日の側に光る点がひとつ映るガラス玉として描く。p: 照明の画像でこの画素が電球に占められている割合
+vec3 glass(vec3 d,float p){
+  for(int i=0;i<39;i++){vec3 e=blb[i]-eye;float l=length(e);e/=l;float R=.027/l;if(dot(d,e)<1.-R*R*.9)continue;
+    vec3 x=normalize(cross(e,vec3(0,0,1))),y=cross(x,e);vec2 q=vec2(dot(d,x),dot(d,y))/R;float r=min(length(q),1.);
+    vec2 c=uvOf(e),k=vec2(1.7*R/(6.2832*sqrt(max(1.-e.z*e.z,.02))),0);vec3 bg=mix(decL(texture(C,c-k).rgb,mx.z),decL(texture(C,c+k).rgb,mx.z),clamp(.5-q.x*.35,0.,1.));   // 向こうの景色。左右が逆に縮んで見える
+    vec3 N=normalize(x*q.x+y*q.y-e*sqrt(max(1.-r*r,.02))),S=normalize(vec3(-.25,1.,.30)),sk=decL(texture(C,vec2(.5,.15)).rgb,mx.z),su=max(decL(texture(C,uvOf(S)).rgb,mx.z),sk);
+    float stem=smoothstep(.24,.12,abs(q.x))*smoothstep(-.20,.0,q.y),coil=smoothstep(.13,.05,length(vec2(max(abs(q.x)-.26,0.),q.y+.12)));   // 口金から伸びる支えと、その先のフィラメント
+    vec3 g=bg*vec3(.74,.70,.64)*mix(1.,.30,smoothstep(.62,.98,r))*(1.-.62*max(stem,coil));
+    return (g+sk*.05+su*1.5*exp((dot(reflect(d,N),S)-1.)*38.)+su*.35*exp((dot(reflect(d,-N),S)-1.)*20.))*p;}
+  return vec3(0);}
 vec3 mirror(vec3 q){
   vec2 u=uvOf(q);if(q.z>.05&&decL(texture(A,u).rgb,mx.x).g>.03)for(int i=0;i<39;i++){vec3 e=blb[i]-eye;float l=length(e),a=.040/l;e/=l;if(dot(q,e)<1.-a*a*.5)continue;
     vec2 c=uvOf(e),k=vec2(6.2832*sqrt(1.-e.z*e.z),PI);float y=(u.y-c.y)*k.y,h=sqrt(max(a*a-y*y,1e-9))/k.x,x=clamp((u.x-c.x)/h*.5+.5,0.,1.);return mix(dusk(vec2(c.x-h,u.y)),dusk(vec2(c.x+h,u.y)),x);}
@@ -406,10 +429,11 @@ vec4 vapor(vec3 d,vec3 am){
   return vec4(L,1.-T);}
 void main(){
   vec3 d=ray(gl_FragCoord.xy);
-  vec2 u=uvOf(d);vec3 col=decL(texture(A,u).rgb,mx.x);float glow=bulb(col,2.5,5.);col*=lv.x;vec3 n=decL(d.z>.02?smoothSky(u):texture(C,u).rgb,mx.z),m=texture(ms,u).rgb;float el=asin(d.z);
+  vec2 u=uvOf(d);vec3 col=decL(texture(A,u).rgb,mx.x);float lit=smoothstep(.2,4.,col.b),glow=bulb(col,2.5,5.)*smoothstep(0.,.12,lv.x);col*=lv.x;vec3 n=decL(d.z>.02?smoothSky(u):texture(C,u).rgb,mx.z),m=texture(ms,u).rgb;float el=asin(d.z);
   vec2 pq=(u-pot.xy)/(pot.zw-pot.xy);bool ip=pot.z>0.&&all(greaterThan(pq,vec2(0)))&&all(lessThan(pq,vec2(1)));
   if(ip){vec4 c=cell(pC,pq,96.);col=mix(col,decL(cell(pA,pq,96.).rgb,mx.x)*lv.x,c.a);n=mix(n,decL(c.rgb,mx.z),c.a);if(u.y<pfr.y)m.b*=1.-c.a;}
   n=sway(u,n,1.-m.b,el,mx.z);
+  if(lit>0.&&d.z>0.)n+=glass(d,lit);
   if(m.x>.004)n=mix(n,sea(d,n),m.x);
   n=shore(u,d,n,m.x);
   col+=n*lv.z;
@@ -429,24 +453,25 @@ void main(){
   o=fin(col,glow);
 }`;
 const prog=fs=>{const p=gl.createProgram();for(const [t,s] of [[gl.VERTEX_SHADER,VS],[gl.FRAGMENT_SHADER,fs]]){const h=gl.createShader(t);gl.shaderSource(h,s);gl.compileShader(h);if(!gl.getShaderParameter(h,gl.COMPILE_STATUS))throw Error(gl.getShaderInfoLog(h));gl.attachShader(p,h)}gl.linkProgram(p);const u={};return {p,u:n=>u[n]??=gl.getUniformLocation(p,n)}};
-let PS,PM,PO,PP,HD,glow,blk,envT,fb,ft,noise,W,H,SW,SH,Q=1;
+let PS,PB,PM,PO,PP,HD,glow,blk,envT,fb,ft,fb2,ft2,noise,W,H,SW,SH,Q=1;
 const tex=(src,wrap,al)=>{const t=gl.createTexture();gl.bindTexture(gl.TEXTURE_2D,t);gl.texImage2D(gl.TEXTURE_2D,0,al?gl.RGBA8:gl.RGB8,al?gl.RGBA:gl.RGB,gl.UNSIGNED_BYTE,src);for(const k of[gl.TEXTURE_MIN_FILTER,gl.TEXTURE_MAG_FILTER])gl.texParameteri(gl.TEXTURE_2D,k,gl.LINEAR);gl.texParameteri(gl.TEXTURE_2D,gl.TEXTURE_WRAP_S,wrap?gl.REPEAT:gl.CLAMP_TO_EDGE);gl.texParameteri(gl.TEXTURE_2D,gl.TEXTURE_WRAP_T,gl.CLAMP_TO_EDGE);return t};
 function setup(){
   gl.getExtension('EXT_color_buffer_float');gl.getExtension('EXT_color_buffer_half_float');
-  PS=prog(STEAM);PM=prog(MAIN);PO=prog(OUT);PP=prog(POST);blk=gl.createTexture();gl.bindTexture(gl.TEXTURE_2D,blk);gl.texImage2D(gl.TEXTURE_2D,0,gl.RGB8,1,1,0,gl.RGB,gl.UNSIGNED_BYTE,new Uint8Array(4));gl.texParameteri(gl.TEXTURE_2D,gl.TEXTURE_MIN_FILTER,gl.NEAREST);gl.bindVertexArray(gl.createVertexArray());
+  PS=prog(STEAM);PB=prog(SMOOTH);PM=prog(MAIN);PO=prog(OUT);PP=prog(POST);blk=gl.createTexture();gl.bindTexture(gl.TEXTURE_2D,blk);gl.texImage2D(gl.TEXTURE_2D,0,gl.RGB8,1,1,0,gl.RGB,gl.UNSIGNED_BYTE,new Uint8Array(4));gl.texParameteri(gl.TEXTURE_2D,gl.TEXTURE_MIN_FILTER,gl.NEAREST);gl.bindVertexArray(gl.createVertexArray());
   const n=64,a=new Float32Array(n**3),out=new Uint8Array(n**3);let amp=1,mi=9,ma=-9;   // 継ぎ目のない3次元ノイズ
   for(const g of[4,8,16]){const r=Float32Array.from({length:g**3},R),L=(i,j,k)=>r[(i%g)+(j%g)*g+(k%g)*g*g];
     for(let k=0,q=0;k<n;k++)for(let j=0;j<n;j++)for(let i=0;i<n;i++,q++){const x=i*g/n,y=j*g/n,z=k*g/n,X=x|0,Y=y|0,Z=z|0,f=v=>v*v*(3-2*v),u=f(x-X),v=f(y-Y),w=f(z-Z),m=(p,q,t)=>p+(q-p)*t;
       a[q]+=amp*m(m(m(L(X,Y,Z),L(X+1,Y,Z),u),m(L(X,Y+1,Z),L(X+1,Y+1,Z),u),v),m(m(L(X,Y,Z+1),L(X+1,Y,Z+1),u),m(L(X,Y+1,Z+1),L(X+1,Y+1,Z+1),u),v),w)}amp*=.5}
   for(const v of a){if(v<mi)mi=v;if(v>ma)ma=v}for(let i=0;i<a.length;i++)out[i]=255*(a[i]-mi)/(ma-mi);
   noise=gl.createTexture();gl.bindTexture(gl.TEXTURE_3D,noise);gl.pixelStorei(gl.UNPACK_ALIGNMENT,1);gl.texImage3D(gl.TEXTURE_3D,0,gl.R8,n,n,n,0,gl.RED,gl.UNSIGNED_BYTE,out);for(const k of[gl.TEXTURE_MIN_FILTER,gl.TEXTURE_MAG_FILTER])gl.texParameteri(gl.TEXTURE_3D,k,gl.LINEAR);
-  fb=gl.createFramebuffer();ft=gl.createTexture();HD=null;glow=[];resize();
+  fb=gl.createFramebuffer();ft=gl.createTexture();fb2=gl.createFramebuffer();ft2=gl.createTexture();HD=null;glow=[];resize();
 }
 function resize(){
   const d=Math.min(devicePixelRatio||1,2)*Q;W=cv.width=Math.max(2,innerWidth*d|0);H=cv.height=Math.max(2,innerHeight*d|0);const k=Math.min(.5,620/Math.max(W,H));SW=Math.max(2,W*k|0);SH=Math.max(2,H*k|0);
-  gl.bindTexture(gl.TEXTURE_2D,ft);const hf=gl.getExtension('EXT_color_buffer_float')||gl.getExtension('EXT_color_buffer_half_float');
-  gl.texImage2D(gl.TEXTURE_2D,0,hf?gl.RGBA16F:gl.RGBA8,SW,SH,0,gl.RGBA,hf?gl.HALF_FLOAT:gl.UNSIGNED_BYTE,null);for(const k of[gl.TEXTURE_MIN_FILTER,gl.TEXTURE_MAG_FILTER])gl.texParameteri(gl.TEXTURE_2D,k,gl.LINEAR);for(const k of[gl.TEXTURE_WRAP_S,gl.TEXTURE_WRAP_T])gl.texParameteri(gl.TEXTURE_2D,k,gl.CLAMP_TO_EDGE);
-  gl.bindFramebuffer(gl.FRAMEBUFFER,fb);gl.framebufferTexture2D(gl.FRAMEBUFFER,gl.COLOR_ATTACHMENT0,gl.TEXTURE_2D,ft,0);gl.bindFramebuffer(gl.FRAMEBUFFER,null);
+  const hf=gl.getExtension('EXT_color_buffer_float')||gl.getExtension('EXT_color_buffer_half_float');
+  for(const [t,f] of[[ft,fb],[ft2,fb2]]){   // 湯気を描く画像と、それをならした画像
+    gl.bindTexture(gl.TEXTURE_2D,t);gl.texImage2D(gl.TEXTURE_2D,0,hf?gl.RGBA16F:gl.RGBA8,SW,SH,0,gl.RGBA,hf?gl.HALF_FLOAT:gl.UNSIGNED_BYTE,null);for(const k of[gl.TEXTURE_MIN_FILTER,gl.TEXTURE_MAG_FILTER])gl.texParameteri(gl.TEXTURE_2D,k,gl.LINEAR);for(const k of[gl.TEXTURE_WRAP_S,gl.TEXTURE_WRAP_T])gl.texParameteri(gl.TEXTURE_2D,k,gl.CLAMP_TO_EDGE);
+    gl.bindFramebuffer(gl.FRAMEBUFFER,f);gl.framebufferTexture2D(gl.FRAMEBUFFER,gl.COLOR_ATTACHMENT0,gl.TEXTURE_2D,t,0)}gl.bindFramebuffer(gl.FRAMEBUFFER,null);
   for(const g of[HD,...glow])if(g){gl.deleteTexture(g.t);gl.deleteFramebuffer(g.f)}HD=null;glow=[];if(!hf)return;   // 明るさをそのまま持てない環境では、にじみなしで直接描く
   HD=layer(W,H);for(let i=1;i<7&&Math.min(W,H)>>i>3;i++)glow.push(layer(W>>i,H>>i));if(!HD||glow.includes(null)){HD=null}
 }
@@ -669,7 +694,8 @@ function frame(now){
     gl.uniform1f(PO.u('expo'),EXPO);gl.uniform1f(PO.u('snow'),S.v==='forest'&&!calm.matches?1:0);gl.uniform1f(PO.u('body'),seat==='rest'?(S.v==='forest'?.16:.06):0);gl.drawArrays(gl.TRIANGLES,0,3);return finish(t)}
   gl.bindFramebuffer(gl.FRAMEBUFFER,fb);gl.viewport(0,0,SW,SH);com(PS);gl.uniform2f(PS.u('res'),SW,SH);bind(0,PS,'dep',S.z);bind(1,PS,'noi',noise,gl.TEXTURE_3D);
   const a=new Float32Array(24).fill(-1);pours.forEach((p,i)=>{a[i*4]=p.t;a[i*4+1]=p.a});gl.uniform4fv(PS.u('pours'),a);gl.uniform1f(PS.u('haze'),haze*(1+push*3));gl.uniform1f(PS.u('wind'),push);gl.uniform3fv(PS.u('air'),views[S.v].air);gl.uniform1f(PS.u('dim'),clamp(1-lam,0,1)**1.5);gl.drawArrays(gl.TRIANGLES,0,3);
-  gl.bindFramebuffer(gl.FRAMEBUFFER,HD?HD.f:null);gl.viewport(0,0,W,H);com(PM);gl.uniform1f(PM.u('snow'),S.v==='forest'&&!calm.matches?1:0);gl.uniform2f(PM.u('res'),W,H);S.t.forEach((x,i)=>bind(i,PM,'ABC'[i],x));bind(4,PM,'sm',ft);water(PM);sways(PM);stove(PM);bind(11,PM,'dl',S.dl||blk);crop(PM,'dlr',S.dl&&S.dv===S.v,X.door);
+  gl.bindFramebuffer(gl.FRAMEBUFFER,fb2);com(PB);gl.uniform2f(PB.u('res'),SW,SH);bind(0,PB,'dep',S.z);bind(4,PB,'sm',ft);gl.drawArrays(gl.TRIANGLES,0,3);
+  gl.bindFramebuffer(gl.FRAMEBUFFER,HD?HD.f:null);gl.viewport(0,0,W,H);com(PM);gl.uniform1f(PM.u('snow'),S.v==='forest'&&!calm.matches?1:0);gl.uniform2f(PM.u('res'),W,H);S.t.forEach((x,i)=>bind(i,PM,'ABC'[i],x));bind(4,PM,'sm',ft2);water(PM);sways(PM);stove(PM);bind(11,PM,'dl',S.dl||blk);crop(PM,'dlr',S.dl&&S.dv===S.v,X.door);
   gl.uniform1f(PM.u('expo'),EXPO);gl.uniform1f(PM.u('ada'),1.6+14*Math.max(0,1-lam)**2);gl.uniform1f(PM.u('heatv'),calm.matches?0:1+heat*2.5);gl.uniform4fv(PM.u('clk'),M.clock);gl.uniform2f(PM.u('hands'),D%720/720*Math.PI*2,D%60/60*Math.PI*2);gl.drawArrays(gl.TRIANGLES,0,3);finish(t);
 }
 // 電球の列: 両端の位置・たるみ・個数から、1個ずつの中心を求める(src/out.py と同じ並び)
