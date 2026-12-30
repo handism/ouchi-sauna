@@ -369,7 +369,7 @@ void main(){
 }`;
 // 屋外: 事前計算した景色に、動く海・浴槽の水・雪・体から立つ湯気を重ねる
 const OUT=HEAD+WATER+SHORE+SWAY+SNOW+FLAME+FIN+GLASS+`
-uniform sampler2D A,fr;uniform vec4 frr;uniform vec4 tub;uniform vec3 rip[4];uniform float wz,snow,body,tubf;uniform vec4 drp[32],seg[24];uniform float srad[24];uniform int dn,sn;
+uniform sampler2D A,fr;uniform vec4 frr;uniform vec4 tub;uniform vec3 rip[4];uniform float wz,snow,body,tubf,pane;uniform vec4 drp[32],seg[24];uniform float srad[24];uniform int dn,sn;
 vec3 pano(vec3 d){vec2 u=uvOf(d);return decL(texture(A,u).rgb,mx.x)*lv.x+decL(texture(C,u).rgb,mx.z)*lv.z;}
 // 空などのなだらかな所だけ、まわりの色と混ぜて圧縮の色むらを消す
 vec3 smoothSky(vec2 u){vec3 c=texture(C,u).rgb;float a=6.2832*fract(sin(dot(gl_FragCoord.xy,vec2(12.9898,78.233)))*43758.5453),q=.35+.65*fract(sin(dot(gl_FragCoord.xy,vec2(39.346,11.135)))*24634.6345);
@@ -481,6 +481,11 @@ void main(){
   if(lit>0.&&d.z>0.){vec3 sk=decL(texture(C,vec2(.5,.15)).rgb,mx.z);n+=glass(d,lit,sk,max(decL(texture(C,uvOf(SUN)).rgb,mx.z),sk));}
   if(m.x>.004)n=mix(n,sea(d,n),m.x);
   n=shore(u,d,n,m.x);
+  if(pane>0.&&d.x<0.){   // 扉のガラスに映る雪と林: 青くて明るく、奥の黒いストーブや桶が青く透けて見えるので、弱めて色も薄くする。中が明るいほど映り込みは目立たない。蝶番(金具)は除く
+    float t=(1.5035-eye.x)/d.x,g=t*tanf*1.4/res.y;vec2 p=(eye+d*(1.512-eye.x)/d.x).yz,q=(eye+d*(1.53-eye.x)/d.x).yz,b=(eye+d*t).yz,a=smoothstep(vec2(1.21,.012)-g,vec2(1.21,.012)+g,min(b,q))*smoothstep(vec2(1.85,1.918)+g,vec2(1.85,1.918)-g,max(b,q));   // b: ガラス、p: 蝶番、q: 手前の枠の縁
+
+    float h=min(abs(p.y-.30),abs(p.y-1.65)),k=pane*a.x*a.y*(1.-smoothstep(1.79-g,1.79+g,p.x)*smoothstep(.04+g,.04-g,h));
+    n=mix(n,mix(n,dot(n,vec3(.3,.5,.2))*vec3(.75,.95,1.25),.45)*mix(.55,.24,smoothstep(0.,1.2,lv.x)),k);}
   col+=n*lv.z;
   vec2 fq=(u-frr.xy)/(frr.zw-frr.xy);
   if(frr.z>0.&&all(greaterThan(fq,vec2(0)))&&all(lessThan(fq,vec2(1)))){   // 扉ごしに見える火の明かりと、炉の窓の炎。照明を消すと目が慣れて明るく見える
@@ -741,7 +746,7 @@ function frame(now){
       streak(q=>[p.x,p.y,.235+p.h-4.9*q*q],k,p.r,seg,srad)}
     gl.bindFramebuffer(gl.FRAMEBUFFER,HD?HD.f:null);gl.viewport(0,0,W,H);com(PO);gl.uniform2f(PO.u('res'),W,H);bind(0,PO,'A',S.t[0]);bind(1,PO,'C',S.t[2]);water(PO);sways(PO);stove(PO);bind(2,PO,'fr',S.fi||blk);crop(PO,'frr',S.fi,X.fire);bind(13,PO,'shm',S.sh||blk);gl.uniform1f(PO.u('shon'),S.sh?1:0);bind(14,PO,'tb',S.tb||blk);gl.uniform1f(PO.u('tbon'),S.tb?1:0);const pr=S.pa&&S.pc&&S.sv===S.v+S.res&&X.pot?.[S.p[2]],q8=pr||[0,0,0,0];bind(11,PO,'pA',S.pa||blk);bind(12,PO,'pC',S.pc||blk);gl.uniform4f(PO.u('pot'),q8[0]/8192,q8[1]/4096,q8[2]/8192,q8[3]/4096);gl.uniform2f(PO.u('pfr'),calm.matches?0:t*12%96,.5-Math.atan((.545-X.eye[2])/(Math.hypot(2.02-X.eye[0],-.75-X.eye[1])+.235))/Math.PI);
     const q=new Float32Array(12).fill(-1);rips.forEach((p,i)=>q.set([p.x,p.y,p.t],i*3));gl.uniform3fv(PO.u('rip'),q);gl.uniform1i(PO.u('dn'),wet.length);gl.uniform1i(PO.u('sn'),srad.length);if(wet.length)gl.uniform4fv(PO.u('drp'),wet.flatMap(p=>[p.x,p.y,p.t,p.r*32]));if(srad.length){gl.uniform4fv(PO.u('seg'),seg);gl.uniform1fv(PO.u('srad'),srad)}gl.uniform4f(PO.u('tub'),2.45,4.15,2.62,4.32);gl.uniform1f(PO.u('wz'),.235);gl.uniform3fv(PO.u('blb'),BULBS);
-    gl.uniform1f(PO.u('expo'),EXPO);gl.uniform1f(PO.u('snow'),S.v==='forest'&&!calm.matches?1:0);gl.uniform1f(PO.u('body'),seat==='rest'?(S.v==='forest'?.21:.08):0);gl.drawArrays(gl.TRIANGLES,0,3);return finish(t)}
+    gl.uniform1f(PO.u('expo'),EXPO);gl.uniform1f(PO.u('snow'),S.v==='forest'&&!calm.matches?1:0);gl.uniform1f(PO.u('pane'),S.v==='forest'?1:0);gl.uniform1f(PO.u('body'),seat==='rest'?(S.v==='forest'?.21:.08):0);gl.drawArrays(gl.TRIANGLES,0,3);return finish(t)}
   gl.bindFramebuffer(gl.FRAMEBUFFER,fb);gl.viewport(0,0,SW,SH);com(PS);gl.uniform2f(PS.u('res'),SW,SH);bind(0,PS,'dep',S.z);bind(1,PS,'noi',noise,gl.TEXTURE_3D);
   const a=new Float32Array(24).fill(-1);pours.forEach((p,i)=>{a[i*4]=p.t;a[i*4+1]=p.a});gl.uniform4fv(PS.u('pours'),a);gl.uniform1f(PS.u('haze'),haze*(1+push*3));gl.uniform1f(PS.u('wind'),push);gl.uniform3fv(PS.u('air'),views[S.v].air);gl.uniform1f(PS.u('dim'),clamp(1-lam,0,1)**1.5);gl.drawArrays(gl.TRIANGLES,0,3);
   gl.bindFramebuffer(gl.FRAMEBUFFER,fb2);com(PB);gl.uniform2f(PB.u('res'),SW,SH);bind(0,PB,'dep',S.z);bind(4,PB,'sm',ft);gl.drawArrays(gl.TRIANGLES,0,3);
