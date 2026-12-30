@@ -297,19 +297,29 @@ vec3 dec(vec3 v,float m){return pow(v,vec3(2.4))*m;}
 float around(vec2 u,float M){float c=texture(B,u).r,s=c,n=1.;for(int i=0;i<10;i++){float a=float(i)*2.4,q=sqrt((float(i)+.7)/10.)*.0042;float v=texture(B,u+q*vec2(cos(a)*.5,sin(a))).r,w=smoothstep(.075,.025,abs(v-c));s+=v*w;n+=w;}
   return exp2((s/n-c)*log2(1.+M/2e-4));}
 float line(vec2 p,float a,float r0,float r1,float w,float px){vec2 d=vec2(sin(a),cos(a));float t=dot(p,d),s=abs(dot(p,vec2(d.y,-d.x)));return smoothstep(w+px,w-px,s)*smoothstep(r0-px,r0+px,t)*smoothstep(r1+px,r1-px,t);}
+// 扉の外の光っている電球: 画像では数画素しかなく、引き伸ばすとひし形に見えるので、電球の位置から丸く描き直す。l: 画像の灯り
+vec3 orbs(vec3 d,vec3 l){
+  vec2 sz=dlr.zw-dlr.xy;vec3 bg=l,c=vec3(0);float D=0.;
+  for(int i=0;i<39;i++){vec3 e=blb[i]-eye;float z=length(e);e/=z;float R=.027/z;if(dot(d,e)<1.-R*R*3.2)continue;
+    vec2 m=(uvOf(e)-dlr.xy)/sz;if(any(lessThan(m,vec2(0)))||any(greaterThan(m,vec2(1))))continue;vec3 v=decL(texture(dl,m).rgb,2.5);float k=smoothstep(.3,1.2,v.r);if(k<=0.)continue;   // 柱などに隠れた電球は描かない
+    vec3 q=d-e*dot(d,e);float r=length(q)/R,g=tanf*1.6/res.y/R;vec3 o=decL(texture(dl,(uvOf(normalize(e+q/max(r,1e-3)*2.4))-dlr.xy)/sz).rgb,2.5);
+    bg=min(bg,mix(l,min(o,l),k*smoothstep(2.4,1.9,r)));float w=k*smoothstep(1.+g,1.-g,r);if(w>D){D=w;c=v;}}
+  return mix(bg,c,D);}
 void main(){
   vec3 d=ray(gl_FragCoord.xy);
   // 石の上の陽炎
   vec3 s=st-eye;float along=dot(s,d);vec3 c=eye+d*along-st;float hz=exp(-dot(c.xy,c.xy)*14.)*smoothstep(-.12,.1,c.z)*exp(-max(c.z,0.)*1.5)*heatv;
   d=normalize(d+vec3(sin(c.z*46.-time*7.+sin(c.x*31.)*2.),0.,cos(c.x*52.+time*5.+c.z*38.))*hz*.0011);
   vec2 u=uvOf(d);
-  vec3 a=dec(texture(A,u).rgb,mx.x);float glow=bulb(a,1.9,2.6)*smoothstep(0.,.07,lv.x);vec3 b=decL(texture(B,u).rgb,mx.y)*vec3(1.,.2,1./30.),n=decL(texture(C,u).rgb,mx.z);
+  vec3 a=dec(texture(A,u).rgb,mx.x),a0=a;float glow=bulb(a,1.9,2.6);
+  if(a0.r>3.6){vec3 h=vec3(max(a0.r,a0.g/clamp(.118+.92*a0.b/a0.g,.36,.70)),a0.gb);const vec3 Y=vec3(.3,.5,.2);a*=mix(vec3(1),h/a0*dot(a0,Y)/dot(h,Y),smoothstep(3.6,3.95,a0.r)*(1.-glow));}   // 灯りのすぐ近くは、赤だけが記録の上限で切れて、暗くしたときに黄緑に見えるので、緑と青の比から元の赤を戻す(明るさは変えない)
+  glow*=smoothstep(0.,.07,lv.x);vec3 b=decL(texture(B,u).rgb,mx.y)*vec3(1.,.2,1./30.),n=decL(texture(C,u).rgb,mx.z);
   if(d.z>.05)for(int i=0;i<2;i++){   // 天井の埋め込み灯のガラス: 光を消した画像では真っ黒な穴になるので、枠と天井に当たっている光で、すりガラスの面を描く
     vec2 l=i==0?vec2(.25,1.25):vec2(-.75,1.5);float q=(2.2455-eye.z)/d.z,g=q*tanf*1.4/res.y/d.z,r=length((eye+d*q).xy-l),k=smoothstep(.024+g,.024-g,r);if(k<=0.)continue;
     vec3 bs=vec3(0),ns=vec3(0);for(int j=0;j<8;j++){float h=float(j)*.7854;vec2 v=uvOf(normalize(vec3(l+(j%2==0?.031:.058)*vec2(cos(h),sin(h)),2.2455)-eye));bs+=decL(texture(B,v).rgb,mx.y)/8.;ns+=decL(texture(C,v).rgb,mx.z)/8.;}
     k*=mix(.62,.40,smoothstep(.015,.024,r));b+=bs*vec3(1.,.2,1./30.)*vec3(1.,1.25,1.25)*k;n+=ns*k;}
   vec3 mk=texture(ms,u).rgb;n=sway(u,n,1.-mk.b,asin(d.z),mx.z);if(mk.r>.004)n=mix(n,sea(d,n)*mix(vec3(.92,.93,.92),DT,mk.g),mk.r);
-  vec2 dq=(u-dlr.xy)/(dlr.zw-dlr.xy);if(dlr.z>0.&&all(greaterThan(dq,vec2(0)))&&all(lessThan(dq,vec2(1)))){vec3 l=decL(texture(dl,dq).rgb,2.5);float k=smoothstep(.25,1.6,l.r)*mk.g;if(k>0.)n+=glass(d,k,sky*DT,sun*DT);n+=l*lv.x*(1.-mk.r);}   // 扉の外の灯り。屋外の席と同じく、照明のつまみに合わせる。消したときの電球はガラス玉にする
+  vec2 dq=(u-dlr.xy)/(dlr.zw-dlr.xy);if(dlr.z>0.&&all(greaterThan(dq,vec2(0)))&&all(lessThan(dq,vec2(1)))){vec3 l=decL(texture(dl,dq).rgb,2.5);float k=smoothstep(.25,1.6,l.r)*mk.g;if(k>0.)n+=glass(d,k,sky*DT,sun*DT);n+=orbs(d,l)*lv.x*(1.-mk.r);}   // 扉の外の灯り。屋外の席と同じく、照明のつまみに合わせる。消したときの電球はガラス玉にする
   if(snow>0.&&d.y>.05){vec2 w0=(eye+d*(2.675-eye.y)/d.y).xz,w1=(eye+d*(2.712-eye.y)/d.y).xz,lo=vec2(-1.2125,1.1075),hi=vec2(-.4875,1.7325);   // 窓の外の雪(窓枠にはかからないように切る)
     if(all(greaterThan(min(w0,w1),lo))&&all(lessThan(max(w0,w1),hi)))n=mix(n,vec3(.62,1.05,2.1),min(flakes(d,1,99.)*1.3,1.)*snow);}
   if(mk.g>.004){   // 扉のガラスごしの外(緑=ガラスの見えている範囲)。軒下の床には雪を降らせず、灯りはにじませる
