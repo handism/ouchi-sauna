@@ -393,7 +393,12 @@ vec3 rough(vec3 q,float b){
   return s/9.;}
 vec3 water(vec3 d){
   float t=(wz-eye.z)/min(d.z,-1e-4);vec3 P=eye+d*t,n=normalize(vec3(-tubSlope(P.xy),1.));float c=max(dot(-d,n),0.),F=.02+.98*pow(1.-c,5.);
-  vec3 q=reflect(d,n);q.z=abs(q.z);q=normalize(q);vec3 lb=bulbs(P,q,tanf*3./res.y)*lv.x,refl=rough(q,agit(P.xy))+lb;wglow=smoothstep(.15,1.2,lb.r*F);
+  vec3 q=reflect(d,n);q.z=abs(q.z);q=normalize(q);vec3 lb=bulbs(P,q,tanf*3./res.y)*lv.x;float ag=agit(P.xy);vec3 fill=vec3(0);
+  if(tbon<=0.){float s=min(max(q.y+.013*q.x,dot(q.xy,vec2(.906,-.424))),max(q.y*.985-.171*q.z,(q.x+.345*q.z)*.94));   // 映った小屋(壁の角と軒)のふちまでの角度。空の側が正
+    // 暗い小屋と明るい空の境が線で切れて見えないよう、ふちの近くはさざ波でほどき、小屋の側へ空の明かりをなだらかに足す
+    ag=max(ag,.075*smoothstep(.24,.0,abs(s)));float g=smoothstep(-.09,.09,s),h=mix(.20,1.,smoothstep(-.75,.12,s));
+    fill=decL(textureLod(C,vec2(.5,.15),0.).rgb,mx.z)*lv.z*max(h-g,0.)*mix((snow>0.?.30:.85),1.,smoothstep(.45,.85,q.z));}
+  vec3 refl=rough(q,ag)+fill+lb;wglow=smoothstep(.15,1.2,lb.r*F);
   vec3 f=refract(d,n,1./1.33),lo=vec3(tub.x,tub.z,-.60),hi=vec3(tub.y,tub.w,wz),k=(mix(lo,hi,step(0.,f))-P)/(f+sign(f)*1e-5+1e-7);float s=max(min(k.x,min(k.y,k.z)),0.);
   if(tbon>0.){float j=(-.20-P.z)/f.z;if(P.y+f.y*j<2.95)s=min(s,j);}   // 手前の壁ぎわにある腰掛け
   vec3 Q=P+f*s,b;if(tbon>0.)b=inTub(Q);else{vec2 bu=uvOf(normalize(Q-eye));b=decL(texture(A,bu).rgb,mx.x)*lv.x+decL(texture(C,bu).rgb,mx.z)*lv.z;}
