@@ -81,6 +81,8 @@ vec3 ray(vec2 f){vec2 p=(f*2.-res)/res.y*tanf;return normalize(cam*vec3(p,-1.));
 const WATER=`
 uniform sampler2D ms,ev;uniform sampler3D noi;uniform float evm,seaZ,pane;   // pane: 冬の森なら1、夕暮れなら0
 vec3 decL(vec3 v,float m){return 2e-4*(exp2(v*log2(1.+m/2e-4))-1.);} // 暗部の階調を残す対数の符号化
+uniform vec3 nt;   // 外から入る光の色の補正(views の nt)。照明と火にはかけない
+#define decN(v,m) (nt*decL(v,m))   // 外の光の画像(NIGHT・SEA と、映り込み・揺れの背景)は、decL ではなくこちらで読む
 // 夕暮れの岸の林: 夕日と向かい合う岸なのに暗くつぶれるので、一様に乗った霞を引いて、残った葉と幹の明暗を持ち上げる。空は明るいので変わらない。x: 全方位画像の横の位置
 vec3 lift(vec3 n,float x){
   float L=dot(n,vec3(.3,.5,.2)),k=smoothstep(.13,.20,abs(x-.5))*smoothstep(.10,.03,L);vec3 q=max(n-L*.18-.0012,0.)*vec3(2.6,2.45,2.05);
@@ -103,10 +105,10 @@ vec2 swell(vec2 p,vec2 h,float along,float lat,out float lost){
 // 水面の点から q の向きに映る景色。画像は入り江の中心(3,0)から描いてあるので、その方角の林までの距離(不透明度に入っている)を使って、見える向きを直す
 vec3 ring(vec2 o,vec3 q,float R){float a=dot(q.xy,q.xy)+1e-6,b=dot(o,q.xy);return normalize(vec3(o,0.)+q*((sqrt(max(b*b-a*(dot(o,o)-R*R),0.))-b)/a));}
 float dist(vec3 r){return 10.*exp(texture(ev,vec2(uvOf(r).x,.45)).a*5.2983);}
-vec3 look(vec3 r){vec2 u=uvOf(r);return lift(decL(texture(ev,u).rgb,evm),u.x);}   // 映り込みの林も、見えている林と同じ明るさにする
+vec3 look(vec3 r){vec2 u=uvOf(r);return lift(decN(texture(ev,u).rgb,evm),u.x);}   // 映り込みの林も、見えている林と同じ明るさにする
 // 小島より沖の水面から見た景色。小島は手前にあって映らないので、画像の小島の範囲を両わきの空で埋める(両わきは島のない所だけを引き伸ばす)
-vec3 beyond(vec3 r){vec2 u=uvOf(r);float a=.3838,b=.4600;if(u.x<=a||u.x>=b)return decL(texture(ev,u).rgb,evm);
-  return mix(decL(texture(ev,vec2(a-(u.x-a)*.4,u.y)).rgb,evm),decL(texture(ev,vec2(b+(b-u.x)*.2,u.y)).rgb,evm),smoothstep(a,b,u.x));}
+vec3 beyond(vec3 r){vec2 u=uvOf(r);float a=.3838,b=.4600;if(u.x<=a||u.x>=b)return decN(texture(ev,u).rgb,evm);
+  return mix(decN(texture(ev,vec2(a-(u.x-a)*.4,u.y)).rgb,evm),decN(texture(ev,vec2(b+(b-u.x)*.2,u.y)).rgb,evm),smoothstep(a,b,u.x));}
 vec3 sea(vec3 d,vec3 pre){
   float t=(seaZ-eye.z)/min(d.z,-1e-4),px=2.*tanf/res.y;vec2 p=(eye+d*t).xy,h=normalize(d.xy);float l1=0.,l2=0.,far=smoothstep(12.,42.,t);
   float lag=smoothstep(13.,-5.,p.y)*smoothstep(90.,30.,t);   // 岸に囲まれた入り江は波が静かで、林が映る
@@ -120,7 +122,7 @@ vec3 sea(vec3 d,vec3 pre){
   float off=max(smoothstep(36.,46.,lo),smoothstep(.88,.97,lo/R));R=max(R,lo*1.03);   // 小島より沖では、島は手前にあって映らない
   vec3 q1=normalize(q+vec3(0,0,mix(.05,.09,lag))),s=mix(look(ring(o,q,R))*.6+look(ring(o,q1,R))*.4,beyond(q)*.6+beyond(q1)*.4,off);
   if(lag>.01)s=mix(s,(s+look(ring(o,normalize(q+vec3(0,0,.20)),R))+look(ring(o,normalize(q+vec3(0,0,-.10)),R)))/3.,lag*.8);   // さざ波で、縦ににじむ
-  vec3 up=decL(textureLod(ev,vec2(.5,.12),0.).rgb,evm);F=mix(F,min(F,.72),far*.6);F=mix(F,.50+.50*F,lag);   // 静かな入り江は、林の形が読めるよう映り込みを強める
+  vec3 up=decN(textureLod(ev,vec2(.5,.12),0.).rgb,evm);F=mix(F,min(F,.72),far*.6);F=mix(F,.50+.50*F,lag);   // 静かな入り江は、林の形が読めるよう映り込みを強める
   return mix(s*F*1.02+up*mix(vec3(.014,.022,.025),vec3(.040,.048,.046),lag)   /* 入り江は浅く、砂の底で水がすこし明るい */,pre,smoothstep(350.,1800.,t));}
 `;
 // 波打ち際: 海岸線からの距離の地図を使い、濡れた砂と、寄せては引く水と泡を描く
@@ -131,7 +133,7 @@ vec3 shore(vec2 u,vec3 d,vec3 n,float sea){
   vec2 m=texture(shm,vec2(u.x,y)).rg;float s=m.x*9.-3.,k=max(sea,m.y);if(k<.01||s>5.8||s<-2.9)return n;
   float t=(seaZ-eye.z)/min(d.z,-1e-4);vec2 p=(eye+d*t).xy;float ft=clamp(t*2.*tanf/res.y/max(-d.z,.02),.02,1.2);   // ft: 1画素が覆う奥行き(m)
   float a=texture(noi,vec3(p*.021,.13)).r,b=texture(noi,vec3(p*.09,time*.012)).r,c=texture(noi,vec3(p*.31,time*.05)).r*.6+texture(noi,vec3(p*.83,time*.09)).r*.4;
-  vec3 zen=decL(textureLod(ev,vec2(.5,.12),0.).rgb,evm);n+=sea*zen*vec3(.200,.150,.108)*exp(-max(s,0.)*.42)*smoothstep(6.,3.5,s)*(1.-pow(1.-clamp(-d.z,0.,1.),5.));   // 波打ち際の浅い水は、底の砂が透ける
+  vec3 zen=decN(textureLod(ev,vec2(.5,.12),0.).rgb,evm);n+=sea*zen*vec3(.200,.150,.108)*exp(-max(s,0.)*.42)*smoothstep(6.,3.5,s)*(1.-pow(1.-clamp(-d.z,0.,1.),5.));   // 波打ち際の浅い水は、底の砂が透ける
   float foam=0.,film=0.;
   for(int i=0;i<2;i++){   // 周期の違う2組の波。沖で白く崩れ、砂を駆け上がって、ゆっくり引く
     float w=time/(i==0?8.7:13.1)+a*3.2+float(i)*.47,f=fract(w),R=.35+.65*fract(sin(floor(w)*17.3+float(i)*5.)*43.7),in_=smoothstep(0.,.46,f),out_=smoothstep(.46,1.,f);
@@ -142,7 +144,7 @@ vec3 shore(vec2 u,vec3 d,vec3 n,float sea){
     foam=max(foam,l*exp(-max(x,0.)/(wd*(.6+1.3*b)))*smoothstep(.02,.22,f)*mix(lace,1.,.40*exp(-max(x,0.)/(.18+ft*.4))*(1.-out_)*smoothstep(.30,.62,c)*(1.-off))*brk*smoothstep(4.4,2.4,s)*(1.-out_*.95));
     film=max(film,l*(1.-out_*.8));}
   float wet=smoothstep(-1.75,-.75,s+(b-.5)*.9);
-  vec3 sk=vec3(0);for(int i=0;i<6;i++){float g=(float(i)-2.5)*.17;sk+=decL(texture(ev,uvOf(normalize(vec3(d.x+d.y*g,d.y-d.x*g,max(-d.z,.02)+(i%2==0?.12:.26))))).rgb,evm)/6.;}   // 砂はざらついているので、空を広くぼかして映す
+  vec3 sk=vec3(0);for(int i=0;i<6;i++){float g=(float(i)-2.5)*.17;sk+=decN(texture(ev,uvOf(normalize(vec3(d.x+d.y*g,d.y-d.x*g,max(-d.z,.02)+(i%2==0?.12:.26))))).rgb,evm)/6.;}   // 砂はざらついているので、空を広くぼかして映す
   float F=.02+.98*pow(1.-min(-d.z+.05,1.),5.);
   vec3 g=mix(n,n*vec3(.43,.40,.40)+sk*F*(.16+.44*film),wet);   // 濡れた砂は暗く、空をうっすら映す
   n=mix(n,g,m.y);
@@ -152,7 +154,7 @@ const SWAY=`
 // 葉と枝の揺れ。地図 sw の上半分=動く向きと大きさ、下半分=揺れるタイミング
 uniform sampler2D sw,pl,lf;uniform vec4 swr,plr,swa;uniform float two;uniform vec4 puff;
 float gust(float x){return .35+1.25*smoothstep(.36,.74,texture(noi,vec3(x-time*.013,.37,time*.021)).r);} // 海風の強弱が左から右へ渡っていく
-vec3 lay(vec2 b,vec2 l,float M){vec2 z=plr.zw-plr.xy;vec3 c=decL(texture(pl,(b-plr.xy)/z).rgb,M);if(two>0.){vec4 f=texture(lf,(l-plr.xy)/z);c=mix(c,decL(f.rgb,M),f.a);}return c;}
+vec3 lay(vec2 b,vec2 l,float M){vec2 z=plr.zw-plr.xy;vec3 c=decN(texture(pl,(b-plr.xy)/z).rgb,M);if(two>0.){vec4 f=texture(lf,(l-plr.xy)/z);c=mix(c,decN(f.rgb,M),f.a);}return c;}
 vec3 sway(vec2 u,vec3 n,float vis,float el,float M){
   vec2 q=(u-swr.xy)/(swr.zw-swr.xy);if(swa.x<=0.||vis<.004||q.x<0.||q.x>1.||q.y<0.||q.y>1.)return n;
   float h=.5/float(textureSize(sw,0).y),y=clamp(q.y*.5,h,.5-h);vec3 a=texture(sw,vec2(q.x,y)).rgb-.5,c=texture(sw,vec2(q.x,y+.5)).rgb;if(c.z<.004)return n;
@@ -160,7 +162,7 @@ vec3 sway(vec2 u,vec3 n,float vis,float el,float M){
   if(two<1.){   // 森: 木は根元を支点に横へ傾き、高い所の枝は太い枝を支点に傾く。1本の木の中では動きをそろえる
     float x=u.x*6.2832,f=1.2*sin(3.*x+.4)+.9*sin(5.*x+2.)+.5*sin(8.*x+1.),h=1.5*texture(noi,vec3(.2,.6,time*.02)).r,e=.35+.5*g,b=swa.z*time+h;
     k=a.xy*swa.x*e*(.74*(ph.x*cos(b)+ph.y*sin(b))+.26*(ph.x*sin(b*1.63)-ph.y*cos(b*1.63)));k.x+=a.z*swa.y*(e*sin(swa.z*.68*time+h+f)+.4*(g-.6));
-    return max(n+(decL(texture(pl,(u-k*J-plr.xy)/(plr.zw-plr.xy)).rgb,M)-decL(texture(pl,q).rgb,M))*vis,0.);}
+    return max(n+(decN(texture(pl,(u-k*J-plr.xy)/(plr.zw-plr.xy)).rgb,M)-decN(texture(pl,q).rgb,M))*vis,0.);}
   float w=swa.z*time+4.*texture(noi,vec3(u*vec2(4.,2.),time*.031)).r,w2=w*1.71+2.6*texture(noi,vec3(u*vec2(7.,4.)+.4,time*.05)).r;
   float s1=ph.x*cos(w)+ph.y*sin(w),s2=ph.x*sin(w2)-ph.y*cos(w2);
   k=a.xy*(s1*.62+s2*.38-.55*(g-.35))*(.45+.55*g)*swa.x;
@@ -286,7 +288,7 @@ const GLASS=`uniform sampler2D C;uniform vec3 blb[39];const vec3 SUN=normalize(v
 vec3 glass(vec3 d,float p,vec3 sk,vec3 su){
   for(int i=0;i<39;i++){vec3 e=blb[i]-eye;float l=length(e);e/=l;float R=.027/l;if(dot(d,e)<1.-R*R*.9)continue;
     vec3 x=normalize(cross(e,vec3(0,0,1))),y=cross(x,e);vec2 q=vec2(dot(d,x),dot(d,y))/R;float r=min(length(q),1.);
-    vec2 c=uvOf(e),k=vec2(1.7*R/(6.2832*sqrt(max(1.-e.z*e.z,.02))),0);vec3 bg=mix(decL(texture(C,c-k).rgb,mx.z),decL(texture(C,c+k).rgb,mx.z),clamp(.5-q.x*.35,0.,1.));   // 向こうの景色。左右が逆に縮んで見える
+    vec2 c=uvOf(e),k=vec2(1.7*R/(6.2832*sqrt(max(1.-e.z*e.z,.02))),0);vec3 bg=mix(decN(texture(C,c-k).rgb,mx.z),decN(texture(C,c+k).rgb,mx.z),clamp(.5-q.x*.35,0.,1.));   // 向こうの景色。左右が逆に縮んで見える
     vec3 N=normalize(x*q.x+y*q.y-e*sqrt(max(1.-r*r,.02))),S=SUN;
     float stem=smoothstep(.24,.12,abs(q.x))*smoothstep(-.20,.0,q.y),coil=smoothstep(.13,.05,length(vec2(max(abs(q.x)-.26,0.),q.y+.12)));   // 口金から伸びる支えと、その先のフィラメント
     vec3 g=bg*vec3(.74,.70,.64)*mix(1.,.30,smoothstep(.62,.98,r))*(1.-.62*max(stem,coil));
@@ -336,10 +338,10 @@ void main(){
   vec2 u=uvOf(d);
   vec3 a=dec(texture(A,u).rgb,mx.x),a0=a;float glow=bulb(a,1.9,2.6);
   if(a0.r>3.6){vec3 h=vec3(max(a0.r,a0.g/clamp(.118+.92*a0.b/a0.g,.36,.70)),a0.gb);const vec3 Y=vec3(.3,.5,.2);a*=mix(vec3(1),h/a0*dot(a0,Y)/dot(h,Y),smoothstep(3.6,3.95,a0.r)*(1.-glow));}   // 灯りのすぐ近くは、赤だけが記録の上限で切れて、暗くしたときに黄緑に見えるので、緑と青の比から元の赤を戻す(明るさは変えない)
-  glow*=smoothstep(0.,.07,lv.x);vec3 b=decL(texture(B,u).rgb,mx.y)*vec3(1.,.2,1./30.),n=decL(texture(C,u).rgb,mx.z);
+  glow*=smoothstep(0.,.07,lv.x);vec3 b=decL(texture(B,u).rgb,mx.y)*vec3(1.,.2,1./30.),n=decN(texture(C,u).rgb,mx.z);
   if(d.z>.05)for(int i=0;i<2;i++){   // 天井の埋め込み灯のガラス: 光を消した画像では真っ黒な穴になるので、枠と天井に当たっている光で、すりガラスの面を描く
     vec2 l=i==0?vec2(.25,1.25):vec2(-.75,1.5);float q=(2.2455-eye.z)/d.z,g=q*tanf*1.4/res.y/d.z,r=length((eye+d*q).xy-l),k=smoothstep(.024+g,.024-g,r);if(k<=0.)continue;
-    vec3 bs=vec3(0),ns=vec3(0);for(int j=0;j<8;j++){float h=float(j)*.7854;vec2 v=uvOf(normalize(vec3(l+(j%2==0?.031:.058)*vec2(cos(h),sin(h)),2.2455)-eye));bs+=decL(texture(B,v).rgb,mx.y)/8.;ns+=decL(texture(C,v).rgb,mx.z)/8.;}
+    vec3 bs=vec3(0),ns=vec3(0);for(int j=0;j<8;j++){float h=float(j)*.7854;vec2 v=uvOf(normalize(vec3(l+(j%2==0?.031:.058)*vec2(cos(h),sin(h)),2.2455)-eye));bs+=decL(texture(B,v).rgb,mx.y)/8.;ns+=decN(texture(C,v).rgb,mx.z)/8.;}
     k*=mix(.62,.40,smoothstep(.015,.024,r));b+=bs*vec3(1.,.2,1./30.)*vec3(1.,1.25,1.25)*k;n+=ns*k;}
   vec3 mk=texture(ms,u).rgb;n=sway(u,n,1.-mk.b,asin(d.z),mx.z);if(pane<=0.&&mk.g>.004)n=mix(n,lift(n/DT,u.x)*DT,mk.g*(1.-mk.r)*yard(d));if(mk.r>.004)n=mix(n,sea(d,n)*mix(vec3(.92,.93,.92),DT,mk.g),mk.r);
   vec2 dq=(u-dlr.xy)/(dlr.zw-dlr.xy);if(dlr.z>0.&&all(greaterThan(dq,vec2(0)))&&all(lessThan(dq,vec2(1)))){vec3 l=decL(texture(dl,dq).rgb,2.5);float k=smoothstep(.25,1.6,l.r)*mk.g;if(k>0.)n+=glass(d,k,sky*DT,sun*DT);n+=orbs(d,l)*lv.x*(1.-mk.r);}   // 扉の外の灯り。屋外の席と同じく、照明のつまみに合わせる。消したときの電球はガラス玉にする
@@ -381,7 +383,7 @@ void main(){
 // 屋外: 事前計算した景色に、動く海・浴槽の水・雪・体から立つ湯気を重ねる
 const OUT=HEAD+WATER+SHORE+SWAY+SNOW+FLAME+FIN+GLASS+`
 uniform sampler2D A,fr;uniform vec4 frr;uniform vec4 tub;uniform vec3 rip[4];uniform float wz,snow,body,tubf;uniform vec4 drp[32],seg[24];uniform float srad[24];uniform int dn,sn;
-vec3 pano(vec3 d){vec2 u=uvOf(d);return decL(texture(A,u).rgb,mx.x)*lv.x+decL(texture(C,u).rgb,mx.z)*lv.z;}
+vec3 pano(vec3 d){vec2 u=uvOf(d);return decL(texture(A,u).rgb,mx.x)*lv.x+decN(texture(C,u).rgb,mx.z)*lv.z;}
 // 空などのなだらかな所だけ、まわりの色と混ぜて圧縮の色むらを消す
 vec3 smoothSky(vec2 u){vec3 c=texture(C,u).rgb;float a=6.2832*fract(sin(dot(gl_FragCoord.xy,vec2(12.9898,78.233)))*43758.5453),q=.35+.65*fract(sin(dot(gl_FragCoord.xy,vec2(39.346,11.135)))*24634.6345);
   for(int i=0;i<2;i++){vec2 v=vec2(cos(a),sin(a))*q*(i==0?30.:12.)/vec2(8192.,4096.),w=vec2(-v.y*.5,v.x*2.);vec3 A1=texture(C,u+v).rgb,A2=texture(C,u-v).rgb,A3=texture(C,u+w).rgb,A4=texture(C,u-w).rgb,m=(A1+A2+A3+A4)*.25,e=max(max(abs(A1-c),abs(A2-c)),max(abs(A3-c),abs(A4-c)));
@@ -408,7 +410,7 @@ vec3 bulbs(vec3 P,vec3 q,float w){
     s+=vec3(1.,.50,.17)*9.*smoothstep(1.15+k,.55-k,r)/e+vec3(1.,.72,.40)*150.*exp(-r*r*5./e)/e+vec3(1.,.42,.12)*2.6*exp(-l*1.15);}
   return s;}
 // 映り込みに使う景色。画像にある電球の円は、左右の縁の景色でなめらかに埋める
-vec3 dusk(vec2 u){return min(decL(texture(A,u).rgb,mx.x),vec3(.12))*lv.x+decL(texture(C,u).rgb,mx.z)*lv.z;}
+vec3 dusk(vec2 u){return min(decL(texture(A,u).rgb,mx.x),vec3(.12))*lv.x+decN(texture(C,u).rgb,mx.z)*lv.z;}
 vec3 mirror(vec3 q){
   vec2 u=uvOf(q);if(q.z>.05&&decL(texture(A,u).rgb,mx.x).g>.03)for(int i=0;i<39;i++){vec3 e=blb[i]-eye;float l=length(e),a=.040/l;e/=l;if(dot(q,e)<1.-a*a*.5)continue;
     vec2 c=uvOf(e),k=vec2(6.2832*sqrt(1.-e.z*e.z),PI);float y=(u.y-c.y)*k.y,h=sqrt(max(a*a-y*y,1e-9))/k.x,x=clamp((u.x-c.x)/h*.5+.5,0.,1.);return mix(dusk(vec2(c.x-h,u.y)),dusk(vec2(c.x+h,u.y)),x);}
@@ -421,7 +423,7 @@ vec3 bounce(vec3 D,vec3 a){
   return a+vec3(9.,4.7,2.)*a.r*smoothstep(.022,.005,a.r)*k;}
 uniform sampler2D tb;uniform float tbon;
 vec3 inTub(vec3 Q){vec3 e=normalize(Q-vec3(3.3,3.02,.62));vec2 p=e.xy/max(length(e.xy),1e-4)*acos(clamp(-e.z,-1.,1.))/1.39626*.5+.5;float h=1./float(textureSize(tb,0).y);p.y=clamp(p.y*.5,h,.5-h);
-  return bounce(e,decL(texture(tb,p).rgb,mx.x))*lv.x+decL(texture(tb,p+vec2(0,.5)).rgb,mx.z)*lv.z;}
+  return bounce(e,decL(texture(tb,p).rgb,mx.x))*lv.x+decN(texture(tb,p+vec2(0,.5)).rgb,mx.z)*lv.z;}
 // 手ですくった直後の荒れた水面: 映り込みの向きが急に変わる所は、細かいさざ波で像がほどける。ぼかさないと、枝が等高線のような細い線の渦になる
 vec3 rough(vec3 q,float b){
   if(b<.001)return mirror(q);
@@ -439,12 +441,12 @@ vec3 water(vec3 d){
   if(tbon<=0.){float s=min(max(q.y+.013*q.x,dot(q.xy,vec2(.906,-.424))),max(q.y*.985-.171*q.z,(q.x+.345*q.z)*.94));   // 映った小屋(壁の角と軒)のふちまでの角度。空の側が正
     // 暗い小屋と明るい空の境が線で切れて見えないよう、ふちの近くはさざ波でほどき、小屋の側へ空の明かりをなだらかに足す
     ag=max(ag,.075*smoothstep(.24,.0,abs(s)));float g=smoothstep(-.09,.09,s),h=mix(.20,1.,smoothstep(-.75,.12,s));
-    fill=decL(textureLod(C,vec2(.5,.15),0.).rgb,mx.z)*lv.z*max(h-g,0.)*mix((snow>0.?.30:.85),1.,smoothstep(.45,.85,q.z));}
+    fill=decN(textureLod(C,vec2(.5,.15),0.).rgb,mx.z)*lv.z*max(h-g,0.)*mix((snow>0.?.30:.85),1.,smoothstep(.45,.85,q.z));}
   ag=max(ag,mix(.0045,.0075,smoothstep(.55,.15,c)));   // 静かな水面にも細かいさざ波がある。鏡のままだと、枝や電球のコードが等高線や落書きのような線になる
   vec3 refl=rough(q,ag)+fill+lb;wglow=smoothstep(.15,1.2,lb.r*F);
   vec3 f=refract(d,n,1./1.33),lo=vec3(tub.x,tub.z,-.60),hi=vec3(tub.y,tub.w,wz),k=(mix(lo,hi,step(0.,f))-P)/(f+sign(f)*1e-5+1e-7);float s=max(min(k.x,min(k.y,k.z)),0.);
   if(tbon>0.){float j=(-.20-P.z)/f.z;if(P.y+f.y*j<2.95)s=min(s,j);}   // 手前の壁ぎわにある腰掛け
-  vec3 Q=P+f*s,b;if(tbon>0.)b=inTub(Q);else{vec3 D=normalize(Q-eye);vec2 bu=uvOf(D);b=bounce(D,decL(texture(A,bu).rgb,mx.x))*lv.x+decL(texture(C,bu).rgb,mx.z)*lv.z;}
+  vec3 Q=P+f*s,b;if(tbon>0.)b=inTub(Q);else{vec3 D=normalize(Q-eye);vec2 bu=uvOf(D);b=bounce(D,decL(texture(A,bu).rgb,mx.x))*lv.x+decN(texture(C,bu).rgb,mx.z)*lv.z;}
   float ca=net((Q.xy+Q.z*.6)*3.4)*.75+net((Q.yx-Q.z*.5)*5.3+7.)*.35;   // 底で揺れる光の網。大小2枚を重ねる
   b*=exp(-s*vec3(.42,.17,.12))*(.88+ca*.62);
   {float g=Q.y-2.95;b+=lv.x*vec3(.030,.0165,.0070)*exp(-g*g*(g<0.?9.:5.))*min(s,1.);}   // 水中灯のまわりの水が、うっすら光る。座面のふちと床の境をなじませる
@@ -474,7 +476,7 @@ float powder(vec3 d,float el){
 // 鉢植え: 葉を1枚ずつ動かして描いた96コマ(8秒でひとめぐり)を、植物を除いた背景に重ねる
 uniform sampler2D pA,pC;uniform vec4 pot;uniform vec2 pfr;
 vec4 cell(sampler2D s,vec2 q,float i){vec2 z=vec2(textureSize(s,0))/vec2(12.,9.);return texture(s,(vec2(mod(i,12.),floor(i/12.))+clamp(q,.5/z,1.-.5/z))/vec2(12.,9.));}
-vec4 leaves(vec2 q,float i){vec4 a=cell(pA,q,i),c=cell(pC,q,i);return vec4((decL(a.rgb,mx.x)*lv.x+decL(c.rgb,mx.z)*lv.z)*c.a,c.a);}
+vec4 leaves(vec2 q,float i){vec4 a=cell(pA,q,i),c=cell(pC,q,i);return vec4((decL(a.rgb,mx.x)*lv.x+decN(c.rgb,mx.z)*lv.z)*c.a,c.a);}
 // 体から立つ湯気: 胸から足先までの線の上に立ちのぼる細い筋を、目からたどって足し合わせる。上るほどよじれて広がり、風に流れて消える
 vec4 vapor(vec3 d,vec3 am){
   float cut=smoothstep(.62,.12,d.z)*smoothstep(-.55,-.15,d.y);if(cut<=0.)return vec4(0);   // 上と後ろへ向かって、切れ目を見せずに薄れさせる
@@ -491,11 +493,11 @@ vec4 vapor(vec3 d,vec3 am){
   return vec4(L,1.-T);}
 void main(){
   vec3 d=ray(gl_FragCoord.xy);
-  vec2 u=uvOf(d);vec3 col=decL(texture(A,u).rgb,mx.x);float lit=smoothstep(.2,4.,col.b),glow=bulb(col,2.5,5.)*smoothstep(0.,.12,lv.x);col*=lv.x;vec3 n=decL(d.z>.02?smoothSky(u):texture(C,u).rgb,mx.z),m=texture(ms,u).rgb;float el=asin(d.z);
+  vec2 u=uvOf(d);vec3 col=decL(texture(A,u).rgb,mx.x);float lit=smoothstep(.2,4.,col.b),glow=bulb(col,2.5,5.)*smoothstep(0.,.12,lv.x);col*=lv.x;vec3 n=decN(d.z>.02?smoothSky(u):texture(C,u).rgb,mx.z),m=texture(ms,u).rgb;float el=asin(d.z);
   vec2 pq=(u-pot.xy)/(pot.zw-pot.xy);bool ip=pot.z>0.&&all(greaterThan(pq,vec2(0)))&&all(lessThan(pq,vec2(1)));
-  if(ip){vec4 c=cell(pC,pq,96.);col=mix(col,decL(cell(pA,pq,96.).rgb,mx.x)*lv.x,c.a);n=mix(n,decL(c.rgb,mx.z),c.a);if(u.y<pfr.y)m.b*=1.-c.a;}
+  if(ip){vec4 c=cell(pC,pq,96.);col=mix(col,decL(cell(pA,pq,96.).rgb,mx.x)*lv.x,c.a);n=mix(n,decN(c.rgb,mx.z),c.a);if(u.y<pfr.y)m.b*=1.-c.a;}
   n=sway(u,n,1.-m.b,el,mx.z);
-  if(lit>0.&&d.z>0.){vec3 sk=decL(texture(C,vec2(.5,.15)).rgb,mx.z);n+=glass(d,lit,sk,max(decL(texture(C,uvOf(SUN)).rgb,mx.z),sk));}
+  if(lit>0.&&d.z>0.){vec3 sk=decN(texture(C,vec2(.5,.15)).rgb,mx.z);n+=glass(d,lit,sk,max(decN(texture(C,uvOf(SUN)).rgb,mx.z),sk));}
   if(m.x>.004)n=mix(n,sea(d,n),m.x);
   if(pane<=0.)n=mix(n,lift(n,u.x),(1.-m.b)*(1.-m.r));
   n=shore(u,d,n,m.x);
@@ -513,7 +515,7 @@ void main(){
     col+=e;}
   if(ip){float i=floor(pfr.x);vec4 f=mix(leaves(pq,i),leaves(pq,mod(i+1.,96.)),pfr.x-i);col=col*(1.-f.a)+f.rgb;}
   if(m.y>.004){col=mix(col,water(d),m.y);glow=mix(glow,wglow,m.y);}
-  vec3 am=decL(textureLod(C,vec2(.5,.15),0.).rgb,mx.z)*lv.z;
+  vec3 am=decN(textureLod(C,vec2(.5,.15),0.).rgb,mx.z)*lv.z;
   if(snow>0.)col=mix(col,am*2.1,powder(d,el)*(1.-m.b));
   if(snow>0.){float f=flakes(d,-1,solid(d))*snow;if(f>.002)col=mix(col,am*1.25+warm(eye+d*flr)*lv.x/1.7,f);}
   if(sn>0)col=spill(col,am);
@@ -560,7 +562,7 @@ addEventListener('resize',()=>PM&&resize());
 /* ---------- 読み込み ---------- */
 const cache={},names={low:'下段',top:'上段',left:'左の席',cold:'水風呂',rest:'外気浴'};let flameT;
 const kind=k=>k==='cold'||k==='rest'?k:'sauna';
-const views={sea:{name:'夕暮れの海',file:'SEA',k:.9,out:1.25,air:[1,.45,.22],sky:[.158,.129,.151],sun:[1.24,.267,.151]},forest:{name:'冬の森',file:'NIGHT',k:.55,out:1.5,air:[.09,.17,.48],sky:[.028,.076,.451],sun:[.047,.114,.451]}};   // 景色(光を足し算で差し替える)
+const views={sea:{name:'夕暮れの海',file:'SEA',k:.9,out:1.25,air:[1,.45,.22],sky:[.158,.129,.151],sun:[1.24,.267,.151]},forest:{name:'冬の森',file:'NIGHT',nt:[1.723,1.115,0.601],k:.55,out:1.5,air:[.155,.19,.288],sky:[.048,.085,.271],sun:[.081,.127,.271]}};   // 景色(光を足し算で差し替える)。nt: 外の光の色の補正。冬の森は元の画像の青が強いので、明るさを変えずに青を抑える(air・sky・sun は補正を済ませた値)
 let view='sea';try{const v=localStorage.getItem('sauna-view');if(views[v])view=v}catch{}
 const pic=async u=>{const r=await fetch('data/'+u);if(!r.ok)throw Error(u);return createImageBitmap(await r.blob(),{premultiplyAlpha:'none',colorSpaceConversion:'none'})};
 const passes=(k,w)=>kind(k)==='sauna'?['LAMP','FIRE',views[w].file]:['LAMP'+views[w].file,null,views[w].file];
@@ -745,7 +747,7 @@ function frame(now){
   if(ac){const l=ac.listener;if(l.forwardX){l.forwardX.value=f[0];l.forwardY.value=f[2];l.forwardZ.value=-f[1];l.upX.value=u[0];l.upY.value=u[2];l.upZ.value=-u[1]}else l.setOrientation(f[0],f[2],-f[1],u[0],u[2],-u[1])}
   lam=mix(lam,$('lamp').value/100,dt*2.5);fir=mix(fir,$('fire').value/100,dt*2);
   const ff=calm.matches?20:t*30%144,i=ff|0,fk=mix(M.flick[i],M.flick[(i+1)%144],ff-i),flick=.55+.45*Math.pow(fk,1.2),X=M.seats[seat],D=Date.now()/1000,inside=kind(seat)==='sauna';
-  const com=P=>{gl.useProgram(P.p);gl.uniform3fv(P.u('eye'),X.eye);gl.uniform3f(P.u('mx'),X.max[S.p[0]],X.max.FIRE||1,X.max[S.p[2]]);gl.uniform3f(P.u('lv'),inside?lam:lam*1.7,fir*FIREK,inside?views[S.v].k:views[S.v].out);gl.uniformMatrix3fv(P.u('cam'),false,[...r,...u,-f[0],-f[1],-f[2]]);const asp=W/H;gl.uniform1f(P.u('tanf'),Math.tan(fov*Math.PI/360)*(asp<1?1.15:1));gl.uniform1f(P.u('time'),t);gl.uniform1f(P.u('flick'),flick);gl.uniform1f(P.u('post'),HD?1:0);gl.uniform3f(P.u('st'),M.stones[0],M.stones[1],M.stones[2]+.02)};
+  const com=P=>{gl.useProgram(P.p);gl.uniform3fv(P.u('eye'),X.eye);gl.uniform3f(P.u('mx'),X.max[S.p[0]],X.max.FIRE||1,X.max[S.p[2]]);gl.uniform3f(P.u('lv'),inside?lam:lam*1.7,fir*FIREK,inside?views[S.v].k:views[S.v].out);gl.uniformMatrix3fv(P.u('cam'),false,[...r,...u,-f[0],-f[1],-f[2]]);const asp=W/H;gl.uniform3fv(P.u('nt'),views[S.v].nt||[1,1,1]);gl.uniform1f(P.u('tanf'),Math.tan(fov*Math.PI/360)*(asp<1?1.15:1));gl.uniform1f(P.u('time'),t);gl.uniform1f(P.u('flick'),flick);gl.uniform1f(P.u('post'),HD?1:0);gl.uniform3f(P.u('st'),M.stones[0],M.stones[1],M.stones[2]+.02)};
   const crop=(P,n,t,q)=>gl.uniform4f(P.u(n),...(t&&q?[q[0]/8192,q[1]/4096,q[2]/8192,q[3]/4096]:[0,0,0,0]));   // 全方位画像の一部だけを持つ画像の範囲
   const stove=P=>{const g=M.glass;gl.uniform4f(P.u('gz'),g[0],g[1],g[3],g[4]);gl.uniform1f(P.u('gy'),g[2]);gl.uniform1f(P.u('ff'),ff);gl.uniform1f(P.u('hot'),FLAMEK);gl.uniform1f(P.u('dim'),clamp(1-lam,0,1)**1.5);bind(3,P,'fl',flameT)};
   // 落ちている途中のしずくを、シャッターが開いている間の短い線にする。at(秒): その時刻の位置(世界座標)
