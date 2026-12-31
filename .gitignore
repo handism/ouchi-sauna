@@ -3,3 +3,5 @@
 /real/
 # 制作用スクリプト(このPC専用の書き方が多いため、手元だけに置く)
 /src/
+# Blenderの場面・8K元画像などの元データ(約32GB。~/Documents/ouchi-sauna-r3d はここへのリンク)
+/r3d/
