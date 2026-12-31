@@ -162,7 +162,8 @@ vec3 sway(vec2 u,vec3 n,float vis,float el,float M){
   if(two<1.){   // 森: 木は根元を支点に横へ傾き、高い所の枝は太い枝を支点に傾く。1本の木の中では動きをそろえる
     float x=u.x*6.2832,f=1.2*sin(3.*x+.4)+.9*sin(5.*x+2.)+.5*sin(8.*x+1.),h=1.5*texture(noi,vec3(.2,.6,time*.02)).r,e=.35+.5*g,b=swa.z*time+h;
     k=a.xy*swa.x*e*(.74*(ph.x*cos(b)+ph.y*sin(b))+.26*(ph.x*sin(b*1.63)-ph.y*cos(b*1.63)));k.x+=a.z*swa.y*(e*sin(swa.z*.68*time+h+f)+.4*(g-.6));
-    return max(n+(decN(texture(pl,(u-k*J-plr.xy)/(plr.zw-plr.xy)).rgb,M)-decN(texture(pl,q).rgb,M))*vis,0.);}
+    vec3 to=decN(texture(pl,(u-k*J-plr.xy)/(plr.zw-plr.xy)).rgb,M);
+    vec3 w=to-n;return n+w*clamp(dot((to-decN(texture(pl,q).rgb,M))*vis,w)/max(dot(w,w),1e-9),0.,1.);}   // 揺れる前と揺れた先の色を結ぶ線の上に収める。差を足すだけだと、幹と空の境で色ごとに0へ張りつき、緑や青の粒になる
   float w=swa.z*time+4.*texture(noi,vec3(u*vec2(4.,2.),time*.031)).r,w2=w*1.71+2.6*texture(noi,vec3(u*vec2(7.,4.)+.4,time*.05)).r;
   float s1=ph.x*cos(w)+ph.y*sin(w),s2=ph.x*sin(w2)-ph.y*cos(w2);
   k=a.xy*(s1*.62+s2*.38-.55*(g-.35))*(.45+.55*g)*swa.x;
@@ -330,6 +331,11 @@ vec3 orbs(vec3 d,vec3 l){
     vec3 q=d-e*dot(d,e);float r=length(q)/R,g=tanf*1.6/res.y/R;vec3 o=decL(texture(dl,(uvOf(normalize(e+q/max(r,1e-3)*2.4))-dlr.xy)/sz).rgb,2.5);
     bg=min(bg,mix(l,min(o,l),k*smoothstep(2.4,1.9,r)));float w=k*smoothstep(1.+g,1.-g,r);if(w>D){D=w;c=v;}}
   return mix(bg,c,D);}
+// 扉のガラスに映る炎: 合わせガラスで像がずれて重なるので、ぼかす。くっきり描くと、外の浴槽が燃えているように見える
+vec3 soft(vec3 E,vec3 r){
+  vec3 s=vec3(0);float a=0.;
+  for(int i=0;i<16;i++){float k=.016*sqrt((float(i)+.5)/16.);s+=fire(E,normalize(r+k*vec3(cos(a)*.7,cos(a)*.7,sin(a)*1.3)),ff);a+=2.39996;}
+  return s/16.;}
 void main(){
   vec3 d=ray(gl_FragCoord.xy);
   // 石の上の陽炎
@@ -364,7 +370,7 @@ void main(){
     vec3 E=vec3(3.-eye.x,eye.yz),r=vec3(-d.x,d.yz);float q=(gy-E.y)/r.y;vec3 z=E+r*q;float w=q>0.?inbox(z.xz,q*tanf*1.4/res.y,0.)*mk.g:0.;
     float wi=q>0.?inbox(z.xz,q*tanf*1.4/res.y,.042)*mk.g:0.;
     vec2 v=smoothstep(vec2(-.01),vec2(.095,.085),min(z.xz-gz.xz,gz.yw-vec2(.045,0.)-z.xz));float sf=v.x*v.y;   // 縁へ向かって暗く溶かす。四角く切れると、外に貼り紙が浮いているように見える。取っ手の側は、窓の縁より4.5cm手前で枠に隠れる
-    if(wi>0.)e=mix(e,(b*vec3(1.,.55,.26)*mix(.14,.20,dim)+fire(E,r,ff)*vec3(1.,.68,.27)*hot*mix(.06,.17,dim)*smoothstep(.0006,.0030,b.r)*w)*sf*lv.y*flick,wi);}   // 窓の中は、部屋の明るさ合わせ(ada)に通すと薄茶の板に見えるので、熾火の色のまま暗く敷く。最後の項は、手前の取っ手の影
+    if(wi>0.)e=mix(e,(b*vec3(1.,.55,.26)*mix(.14,.20,dim)+soft(E,r)*vec3(1.,.68,.27)*hot*mix(.05,.085,dim)*smoothstep(.0006,.0030,b.r)*w)*sf*lv.y*flick,wi);}   // 窓の中は、部屋の明るさ合わせ(ada)に通すと薄茶の板に見えるので、熾火の色のまま暗く敷く。最後の項は、手前の取っ手の影
   vec3 col=a*lv.x+e+n*lv.z;
   vec2 wq=(u-wtr.xy)/(wtr.zw-wtr.xy);if(wtr.z>0.&&all(greaterThan(wq,vec2(0)))&&all(lessThan(wq,vec2(1)))){   // 濡れた石: 色が沈んで濃くなり、水の膜が灯りを映す
     float h=.5/float(textureSize(stm,0).y);wq.y=clamp(wq.y*.5,h,.5-h);vec4 N4=texture(stm,wq);vec3 q=texture(stm,wq+vec2(0,.5)).xyz-vec3(.5,.5,.7);
@@ -443,13 +449,14 @@ vec3 water(vec3 d){
     ag=max(ag,.075*smoothstep(.24,.0,abs(s)));float g=smoothstep(-.09,.09,s),h=mix(.20,1.,smoothstep(-.75,.12,s));
     fill=decN(textureLod(C,vec2(.5,.15),0.).rgb,mx.z)*lv.z*max(h-g,0.)*mix((snow>0.?.30:.85),1.,smoothstep(.45,.85,q.z));}
   ag=max(ag,mix(.0045,.0075,smoothstep(.55,.15,c)));   // 静かな水面にも細かいさざ波がある。鏡のままだと、枝や電球のコードが等高線や落書きのような線になる
-  vec3 refl=rough(q,ag)+fill+lb;wglow=smoothstep(.15,1.2,lb.r*F);
+  vec3 env=rough(q,ag)+fill;if(pane>0.)env=mix(env,dot(env,vec3(.3,.5,.2))*vec3(.90,.98,1.30),.45);   // 冬の森: 青い空がそのまま映ると、暗い板の継ぎ目や節が真っ青に、映った幹が黄土色の帯に見えるので、青みを抑える
+  vec3 refl=env+lb;wglow=smoothstep(.15,1.2,lb.r*F);
   vec3 f=refract(d,n,1./1.33),lo=vec3(tub.x,tub.z,-.60),hi=vec3(tub.y,tub.w,wz),k=(mix(lo,hi,step(0.,f))-P)/(f+sign(f)*1e-5+1e-7);float s=max(min(k.x,min(k.y,k.z)),0.);
   if(tbon>0.){float j=(-.20-P.z)/f.z;if(P.y+f.y*j<2.95)s=min(s,j);}   // 手前の壁ぎわにある腰掛け
   vec3 Q=P+f*s,b;if(tbon>0.)b=inTub(Q);else{vec3 D=normalize(Q-eye);vec2 bu=uvOf(D);b=bounce(D,decL(texture(A,bu).rgb,mx.x))*lv.x+decN(texture(C,bu).rgb,mx.z)*lv.z;}
   float ca=net((Q.xy+Q.z*.6)*3.4)*.75+net((Q.yx-Q.z*.5)*5.3+7.)*.35;   // 底で揺れる光の網。大小2枚を重ねる
   float cl=.62*mix(.24,1.,min(lv.x/1.7,1.));b*=exp(-s*vec3(.42,.17,.12))*(.88+ca*cl+(.62-cl)*.2);   // 網は主に水中灯の光でできるので、照明を落とすと淡くなる(底の平均の明るさは変えない)
-  {float g=Q.y-2.95;b+=lv.x*vec3(.030,.0165,.0070)*exp(-g*g*(g<0.?9.:5.))*min(s,1.);}   // 水中灯のまわりの水が、うっすら光る。座面のふちと床の境をなじませる
+  {float g=Q.y-2.95;b+=lv.x*vec3(.030,.0165,.0070)*exp(-g*g*(g<0.?9.:5.))*min(s,1.);if(pane>0.)b+=lv.x*vec3(.0060,.0036,.0018)*min(s,1.);}   // 水中灯のまわりの水が、うっすら光る。座面のふちと床の境をなじませる
   return mix(b+refl*vec3(.0,.006,.007),refl,F);}
 // 降る雪の手前にある物。床・小屋・屋根・浴槽・椅子・テーブル・鉢を箱で表し、最初に当たるまでの距離を返す
 float slab(vec3 e,vec3 d,vec3 a,vec3 b){vec3 v=1./(d+vec3(1e-6)),p=(a-e)*v,q=(b-e)*v,l=min(p,q),h=max(p,q);float n=max(max(l.x,l.y),max(l.z,0.));return min(h.x,min(h.y,h.z))>n?n:99.;}
@@ -516,7 +523,7 @@ void main(){
   if(ip){float i=floor(pfr.x);vec4 f=mix(leaves(pq,i),leaves(pq,mod(i+1.,96.)),pfr.x-i);col=col*(1.-f.a)+f.rgb;}
   if(m.y>.004){col=mix(col,water(d),m.y);glow=mix(glow,wglow,m.y);}
   vec3 am=decN(textureLod(C,vec2(.5,.15),0.).rgb,mx.z)*lv.z;
-  if(snow>0.)col=mix(col,am*2.1,powder(d,el)*(1.-m.b));
+  if(snow>0.)col=mix(col,mix(vec3(dot(am,vec3(.3,.5,.2)))*vec3(1.,1.10,1.36),am,.45)*2.1,powder(d,el)*(1.-m.b));   // 空の色のままだと青い煙に見えるので、まわりの雪の白に寄せる
   if(snow>0.){float f=flakes(d,-1,solid(d))*snow;if(f>.002)col=mix(col,am*1.25+warm(eye+d*flr)*lv.x/1.7,f);}
   if(sn>0)col=spill(col,am);
   if(body>0.){vec4 v=vapor(d,am);col=col*(1.-v.a)+v.rgb;}
