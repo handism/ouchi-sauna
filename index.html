@@ -272,14 +272,14 @@ vec3 flame(vec2 q,float f){ // q: 0..1
   for(int j=0;j<2;j++){float n=mod(i+float(j),144.);vec2 c=vec2(mod(n,12.),floor(n/12.));vec2 u=(c+clamp(vec2(q.x,1.-q.y),.004,.996))/12.;vec3 v=pow(texture(fl,u).rgb,vec3(2.2))*4.;s+=v*(j==0?1.-k:k);}
   return s;}
 // 炎: 炉の中の奥・薪の上・手前の熾火に、炎の映像を1枚ずつ立てる。どの席からも正面に見えるよう、目のほうへ向ける
-const vec4 FP[6]=vec4[6](vec4(.545,2.31,.27,.49),vec4(.700,2.32,.28,.49),vec4(.610,2.23,.28,.50),vec4(.510,2.14,.17,.45),vec4(.650,2.12,.15,.445),vec4(.745,2.15,.19,.45));   // x, y, 幅, 根元の高さ
-const vec2 FH[6]=vec2[6](vec2(1.05,.62),vec2(.98,.60),vec2(.86,.42),vec2(.80,.24),vec2(.62,.18),vec2(.92,.34));   // 高さ/幅, 明るさ
+const vec4 FP[5]=vec4[5](vec4(.565,2.31,.29,.440),vec4(.700,2.30,.27,.440),vec4(.630,2.22,.29,.445),vec4(.555,2.15,.24,.440),vec4(.705,2.14,.22,.440));   // x, y, 幅, 根元の高さ
+const vec2 FH[5]=vec2[5](vec2(1.30,.39),vec2(1.15,.36),vec2(1.05,.38),vec2(.92,.23),vec2(1.05,.23));   // 高さ/幅, 明るさ
 vec3 fire(vec3 E,vec3 d,float f){   // E: 見る位置。鏡に映る炎は、鏡の向こうの目から見る
   vec3 s=vec3(0);
-  for(int i=0;i<6;i++){vec4 c=FP[i];vec2 v=c.xy-E.xy,h=normalize(v);float k=dot(d.xy,h);if(k<=0.)continue;vec3 p=E+d*(dot(v,h)/k);
-    vec2 q=vec2(dot(p.xy-c.xy,vec2(h.y,-h.x))/c.z+.5,(p.z-c.w)/(c.z*FH[i].x));if(q.x<=0.||q.x>=1.||q.y<=0.)continue;if(i%2==1)q.x=1.-q.x;
-    float e=smoothstep(0.,.24,q.x)*smoothstep(1.,.76,q.x)*smoothstep(.432,.465,p.x)*smoothstep(.808,.775,p.x)*smoothstep(2.055,2.085,p.y)*smoothstep(2.44,2.40,p.y)*smoothstep(0.,(i<3?.36:.26)*(1.+.4*sin(q.x*17.+float(i)*2.)+.2*sin(q.x*41.+time*3.)),q.y);float tip=smoothstep(i<3?.78:.50,1.,q.y+.05*sin(q.x*19.+time*2.3+float(i)*2.));e*=smoothstep(1.,i<3?.93:.80,q.y);q.y=.24+q.y*.76;   // 映像の下のほうには、計算に使った薪の跡が横線で残っているので使わない
-    if(e>0.){vec3 v=flame(q,f+float(i)*37.);s+=v*smoothstep(tip*1.8-1.4,tip*1.8+.001,v.r)*e*FH[i].y;}}   // tip: 映像は上の端で炎が切れているので、上へ行くほど薄い炎から消して、舌の形で終わらせる
+  for(int i=0;i<5;i++){vec4 c=FP[i];vec2 v=c.xy-E.xy,h=normalize(v);float k=dot(d.xy,h);if(k<=0.)continue;vec3 p=E+d*(dot(v,h)/k);
+    vec2 q=vec2(dot(p.xy-c.xy,vec2(h.y,-h.x))/c.z+.5,(p.z-c.w)/(c.z*FH[i].x));if(q.x<=0.||q.x>=1.||q.y<=0.||q.y>=1.)continue;if(i%2==1)q.x=1.-q.x;
+    float e=smoothstep(0.,.06,q.x)*smoothstep(1.,.94,q.x)*smoothstep(.432,.465,p.x)*smoothstep(.808,.775,p.x)*smoothstep(2.055,2.085,p.y)*smoothstep(2.44,2.40,p.y)*smoothstep(1.,.86,q.y)*smoothstep(.02,(i<3?.46:.29)+.07*sin(q.x*17.+float(i)*2.)+.03*sin(q.x*41.+time*3.),q.y);   // 根元は、薪から出たばかりのガスが透けて見えるように薄くする。奥の炎は、手前の炎の上に根元の線が浮かないように長くぼかす
+    if(e>0.)s+=flame(q,f+float(i)*37.)*e*FH[i].y;}
   return s;}
 float inbox(vec2 p,float px,float g){vec2 a=smoothstep(gz.xz-g-px,gz.xz-g+px,p)*smoothstep(gz.yw+g+px,gz.yw+g-px,p);return a.x*a.y;}   // 炉の窓の内側。縁は1画素ぶんぼかし、gだけ外へ広げる
 `;
@@ -432,9 +432,9 @@ vec3 rough(vec3 q,float b){
   return s/9.;}
 // 水底で揺れる光の網: 動く点のうち、近い2つから同じ距離にある所(網の目の境)ほど明るい。3つの境が集まる所は太く光る
 float net(vec2 p){
-  p+=1.1*vec2(texture(noi,vec3(p*.17,time*.021)).r,texture(noi,vec3(p*.17+.5,time*.023)).r)+.40*vec2(texture(noi,vec3(p*.43+.2,time*.04)).r,texture(noi,vec3(p*.43+.7,time*.043)).r);vec2 c=floor(p),f=p-c;float s=0.,m=0.,k=mix(7.,17.,smoothstep(.35,.65,texture(noi,vec3(p*.11+.3,time*.03)).r));   // k: 線の細さ。場所によって変える
+  p+=1.1*vec2(texture(noi,vec3(p*.17,time*.021)).r,texture(noi,vec3(p*.17+.5,time*.023)).r)+.40*vec2(texture(noi,vec3(p*.43+.2,time*.04)).r,texture(noi,vec3(p*.43+.7,time*.043)).r);vec2 c=floor(p),f=p-c;float s=0.,m=0.,z=smoothstep(.35,.65,texture(noi,vec3(p*.11+.3,time*.03)).r),k=mix(5.5,9.5,z);   // k: 線の細さ。場所によって変える。細くしすぎると、床のひび割れに見える
   for(int i=-1;i<2;i++)for(int j=-1;j<2;j++){vec2 g=vec2(i,j),h=fract(sin(vec2(dot(c+g,vec2(127.1,311.7)),dot(c+g,vec2(269.5,183.3))))*43758.5453);float w=exp(-k*length(g+.5+.38*sin(time*(.35+.3*h.yx)+6.2832*h)-f));s+=w;m=max(m,w);}
-  float e=1.-m/s;return e*e*3.2;}
+  return pow(1.-m/s,2.6)*3.2*mix(1.05,.60,z)*smoothstep(.22,.62,texture(noi,vec3(p*.23+.6,time*.05)).r)*1.35;}   // 所々で薄れて途切れる
 vec3 water(vec3 d){
   float t=(wz-eye.z)/min(d.z,-1e-4);vec3 P=eye+d*t,n=normalize(vec3(-tubSlope(P.xy),1.));float c=max(dot(-d,n),0.),F=.02+.98*pow(1.-c,5.);
   vec3 q=reflect(d,n);q.z=abs(q.z);q=normalize(q);vec3 lb=bulbs(P,q,tanf*3./res.y)*lv.x;float ag=agit(P.xy);vec3 fill=vec3(0);
@@ -448,7 +448,7 @@ vec3 water(vec3 d){
   if(tbon>0.){float j=(-.20-P.z)/f.z;if(P.y+f.y*j<2.95)s=min(s,j);}   // 手前の壁ぎわにある腰掛け
   vec3 Q=P+f*s,b;if(tbon>0.)b=inTub(Q);else{vec3 D=normalize(Q-eye);vec2 bu=uvOf(D);b=bounce(D,decL(texture(A,bu).rgb,mx.x))*lv.x+decN(texture(C,bu).rgb,mx.z)*lv.z;}
   float ca=net((Q.xy+Q.z*.6)*3.4)*.75+net((Q.yx-Q.z*.5)*5.3+7.)*.35;   // 底で揺れる光の網。大小2枚を重ねる
-  b*=exp(-s*vec3(.42,.17,.12))*(.88+ca*.62);
+  float cl=.62*mix(.24,1.,min(lv.x/1.7,1.));b*=exp(-s*vec3(.42,.17,.12))*(.88+ca*cl+(.62-cl)*.2);   // 網は主に水中灯の光でできるので、照明を落とすと淡くなる(底の平均の明るさは変えない)
   {float g=Q.y-2.95;b+=lv.x*vec3(.030,.0165,.0070)*exp(-g*g*(g<0.?9.:5.))*min(s,1.);}   // 水中灯のまわりの水が、うっすら光る。座面のふちと床の境をなじませる
   return mix(b+refl*vec3(.0,.006,.007),refl,F);}
 // 降る雪の手前にある物。床・小屋・屋根・浴槽・椅子・テーブル・鉢を箱で表し、最初に当たるまでの距離を返す
