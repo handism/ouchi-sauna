@@ -400,7 +400,7 @@ vec3 smoothSky(vec2 u){vec3 c=texture(C,u).rgb;float a=6.2832*fract(sin(dot(gl_F
   return c;}
 vec2 tubSlope(vec2 p,out vec2 wave){float T=time;vec2 g=vec2(0);float l=.55,a=.0085;int N=pane>0.?3:4;   // wave: 風のさざ波だけの傾き(すくった水の波紋は含まない)
   for(int i=0;i<N;i++){float e=l*.12,z=T*(.10+.07*float(i))+float(i)*.31;vec2 q=p+vec2(.05,.03)*T*float(i+1)*.4;float c=oct(q,l,z);g+=a*vec2(oct(q+vec2(e,0),l,z)-c,oct(q+vec2(0,e),l,z)-c)/e;l*=.45;a*=pane>0.?.36:.48;}
-  if(pane<=0.)g*=2.6;   // 夕暮れ: 海風のさざ波。細かい波まで立たせて、夕焼けを小さなきらめきに崩す。強くしすぎると、映り込みに輪の模様が出る
+  g*=pane>0.?.28:2.6;   // 冬の森: 風のない静かな水面。波を強めると、映った幹や枝がくねる線や輪になって、油や大理石の模様に見える。夕暮れ: 海風のさざ波。細かい波まで立たせて、夕焼けを小さなきらめきに崩す。強くしすぎると、映り込みに輪の模様が出る
   wave=g;
   for(int i=0;i<4;i++){float t=rip[i].z;if(t<0.||t>9.)continue;vec2 v=p-rip[i].xy;float r=length(v)+1e-3;   // 手ですくった波紋
     for(int k=0;k<3;k++){vec2 c=v;if(k==1)c.x=2.*(tub.y-rip[i].x)-v.x;if(k==2)c.y=2.*(tub.w-rip[i].y)-v.y;float q=length(c)+1e-3,x=q-t*.62;vec2 dr=c/q;if(k==1)dr.x=-dr.x;if(k==2)dr.y=-dr.y;g+=dr*.20*cos(x*34.)*exp(-x*x*26.)*exp(-t*.45)/(1.+q*1.6)*(k==0?1.:.6);}}
@@ -463,7 +463,7 @@ float net(vec2 p){
   return pow(1.-m/s,2.6)*3.2*mix(1.05,.60,z)*smoothstep(.22,.62,texture(noi,vec3(p*.23+.6,time*.05)).r)*1.35;}   // 所々で薄れて途切れる
 vec3 water(vec3 d){
   float t=(wz-eye.z)/min(d.z,-1e-4);vec3 P=eye+d*t,n;vec2 wv,sl=tubSlope(P.xy,wv);float ag=agit(P.xy);
-  if(pane<=0.){float k=smoothstep(.0,.014,ag);sl=(sl-wv)*(1.+.8*k);wv*=1.-.85*k;sl+=wv;}   // 夕暮れ: 手ですくった波紋が通る所は、風のさざ波を静める。そのままだと、波紋が細かい波に埋もれて見えない
+  {float k=smoothstep(.0,.014,ag);sl=(sl-wv)*(1.+.8*k);wv*=1.-.85*k;sl+=wv;}   // 手ですくった波紋が通る所は、風のさざ波を静める。そのままだと、波紋が細かい波に埋もれて見えない
   n=normalize(vec3(-sl,1.));float c=max(dot(-d,n),0.),F=.02+.98*pow(1.-c,5.);
   vec3 q=reflect(d,n);q.z=abs(q.z);q=normalize(q);vec3 qb=q;if(pane<=0.){qb=reflect(d,normalize(vec3(wv*.62-sl,1.)));qb.z=abs(qb.z);}vec3 lb=bulbs(P,qb,tanf*3./res.y)*lv.x;   // 夕暮れの電球は、波を弱めて映す。細かい波のままだと、砕けて火花のように散らばる
   vec3 fill=vec3(0);
@@ -471,8 +471,7 @@ vec3 water(vec3 d){
     // 暗い小屋と明るい空の境が線で切れて見えないよう、ふちの近くはさざ波でほどき、小屋の側へ空の明かりをなだらかに足す
     ag=max(ag,.075*smoothstep(.24,.0,abs(s)));float g=smoothstep(-.09,.09,s),h=mix(.20,1.,smoothstep(-.75,.12,s));
     fill=skyGlow()*max(h-g,0.)*mix((snow>0.?.30:.85),1.,smoothstep(.45,.85,q.z));}
-  ag=max(ag,mix(.0045,.0075,smoothstep(.55,.15,c)));   // 静かな水面にも細かいさざ波がある。鏡のままだと、枝や電球のコードが等高線や落書きのような線になる
-  if(pane<=0.)ag=max(ag,mix(.006,.010,smoothstep(.12,.45,c)));   // 夕暮れ: 映り込みは、ぼかさずに、さざ波の傾き(tubSlope)で崩す。大きくぼかすと、濁った水や煙に見える
+  ag=max(ag,pane>0.?mix(.0025,.0035,smoothstep(.55,.15,c)):mix(.006,.010,smoothstep(.12,.45,c)));   // 冬の森: 鏡に近い水面に、幹や枝を素直に映す。ぼかすと、くもったガラスに見える。夕暮れ: 映り込みは、ぼかさずに、さざ波の傾き(tubSlope)で崩す。大きくぼかすと、濁った水や煙に見える
   if(pane<=0.)for(int i=0;i<3;i++){vec2 e=normalize((i==0?vec2(7.22,4.38):i==1?vec2(7.22,1.):vec2(7.22,-2.45))-eye.xy);if(dot(q.xy,e)>0.)ag=max(ag,.055*smoothstep(.10,.03,abs(q.x*e.y-q.y*e.x)));}   // 電球を吊る柱の方向だけはぼかす。くっきり映ると、さざ波で折れ曲がって落書きのような線になる
   vec3 env=rough(q,ag,c)+fill;if(pane<=0.)env=mix(env,dot(env,vec3(.3,.5,.2))*vec3(1.30,.93,.80),.38*smoothstep(.08,.30,c));if(pane>0.)env=mix(env,dot(env,vec3(.3,.5,.2))*vec3(.90,.98,1.30),.45);   // 冬の森: 青い空がそのまま映ると、暗い板の継ぎ目や節が真っ青に、映った幹が黄土色の帯に見えるので、青みを抑える
   vec3 refl=env+lb;wglow=smoothstep(.15,1.2,lb.r*F);
@@ -484,7 +483,7 @@ vec3 water(vec3 d){
   {float g=Q.y-2.95;b+=lv.x*vec3(.030,.0165,.0070)*exp(-g*g*(g<0.?9.:5.))*min(s,1.);if(pane>0.)b+=lv.x*vec3(.0060,.0036,.0018)*min(s,1.);}   // 水中灯のまわりの水が、うっすら光る。座面のふちと床の境をなじませる
   if(pane>0.)b=mix(b,dot(b,vec3(.3,.5,.2))*vec3(.88,.98,1.22),.62*min(lv.x/1.7,1.))*mix(1.,.85,min(lv.x/1.7,1.));   // 冬の森: 灯りに照らされた底板の橙色がそのまま透けると、幹の映った所だけ黄土色のしみに見えるので、水の色へ寄せて少し暗くする
   if(pane<=0.){vec3 up=skyGlow();float k=1.-exp(-s*1.5);b=b*mix(vec3(1),vec3(.66,.88,.98),k)+(up*vec3(.016,.030,.036)+lv.x*vec3(.0008,.0014,.0014))*k;F=min(F*1.45,1.);}   // 夕暮れ: 水に散った空と灯りの色を深さに応じて重ねる。無いと、底板がじかに見えて水が無いように見える
-  if(tbon<=0.){vec3 up=skyGlow();float k=1.-exp(-s*s*1.1);b=mix(b,up*(pane>0.?vec3(.036,.047,.044):vec3(.014,.050,.064))+lv.x*(pane>0.?vec3(.0065,.0120,.0115):vec3(.0016,.0105,.0125)),(pane>0.?.50:.68)*k);if(pane<=0.)F=min(F*1.35,1.);}   // 水そのものの色。深い所ほど底板の色に勝つ
+  if(tbon<=0.){vec3 up=skyGlow();float k=1.-exp(-s*s*1.1);b=mix(b,up*(pane>0.?vec3(.036,.047,.044):vec3(.014,.050,.064))+lv.x*(pane>0.?vec3(.0065,.0120,.0115):vec3(.0016,.0105,.0125)),(pane>0.?.70:.68)*k);F=min(F*(pane>0.?1.6:1.35),1.);}   // 水そのものの色。深い所ほど底板の色に勝つ
   return mix(b+refl*vec3(.0,.006,.007),refl,F);}
 // 降る雪の手前にある物。床・小屋・屋根・浴槽・椅子・テーブル・鉢を箱で表し、最初に当たるまでの距離を返す
 float slab(vec3 e,vec3 d,vec3 a,vec3 b){vec3 v=1./(d+vec3(1e-6)),p=(a-e)*v,q=(b-e)*v,l=min(p,q),h=max(p,q);float n=max(max(l.x,l.y),max(l.z,0.));return min(h.x,min(h.y,h.z))>n?n:99.;}
