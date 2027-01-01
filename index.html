@@ -390,8 +390,7 @@ void main(){
 }`;
 // 屋外: 事前計算した景色に、動く海・浴槽の水・雪・体から立つ湯気を重ねる
 const OUT=HEAD+WATER+SHORE+SWAY+SNOW+FLAME+FIN+GLASS+`
-uniform sampler2D A,fr;uniform vec4 frr;uniform vec4 tub;uniform vec3 rip[4];uniform float wz,snow,body,tubf;uniform vec4 drp[32],seg[48];uniform float srad[48];uniform vec4 sbox;uniform int dn,sn;
-vec3 pano(vec3 d){vec2 u=uvOf(d);return decL(texture(A,u).rgb,mx.x)*lv.x+decN(texture(C,u).rgb,mx.z)*lv.z;}
+uniform sampler2D A,fr;uniform vec4 frr;uniform vec4 tub;uniform vec3 rip[4];uniform float wz,snow,body;uniform vec4 drp[32],seg[48];uniform float srad[48];uniform vec4 sbox;uniform int dn,sn;
 // 空などのなだらかな所だけ、まわりの色と混ぜて圧縮の色むらを消す
 vec3 smoothSky(vec2 u){vec3 c=texture(C,u).rgb;float a=6.2832*fract(sin(dot(gl_FragCoord.xy,vec2(12.9898,78.233)))*43758.5453),q=.35+.65*fract(sin(dot(gl_FragCoord.xy,vec2(39.346,11.135)))*24634.6345);
   for(int i=0;i<2;i++){vec2 v=vec2(cos(a),sin(a))*q*(i==0?30.:12.)/vec2(8192.,4096.),w=vec2(-v.y*.5,v.x*2.);vec3 A1=texture(C,u+v).rgb,A2=texture(C,u-v).rgb,A3=texture(C,u+w).rgb,A4=texture(C,u-w).rgb,m=(A1+A2+A3+A4)*.25,e=max(max(abs(A1-c),abs(A2-c)),max(abs(A3-c),abs(A4-c)));
@@ -547,7 +546,11 @@ void main(){
   if(body>0.){vec4 v=vapor(d,am);col=col*(1.-v.a)+v.rgb;}
   o=fin(col,glow);
 }`;
-const prog=fs=>{const p=gl.createProgram();for(const [t,s] of [[gl.VERTEX_SHADER,VS],[gl.FRAGMENT_SHADER,fs]]){const h=gl.createShader(t);gl.shaderSource(h,s);gl.compileShader(h);if(!gl.getShaderParameter(h,gl.COMPILE_STATUS))throw Error(gl.getShaderInfoLog(h));gl.attachShader(p,h)}gl.linkProgram(p);const u={};return {p,u:n=>u[n]??=gl.getUniformLocation(p,n)}};
+const prog=fs=>{
+  const p=gl.createProgram();
+  for(const [t,s] of [[gl.VERTEX_SHADER,VS],[gl.FRAGMENT_SHADER,fs]]){const h=gl.createShader(t);gl.shaderSource(h,s);gl.compileShader(h);if(!gl.getShaderParameter(h,gl.COMPILE_STATUS))throw Error(gl.getShaderInfoLog(h));gl.attachShader(p,h)}
+  gl.linkProgram(p);if(!gl.getProgramParameter(p,gl.LINK_STATUS))throw Error(gl.getProgramInfoLog(p));
+  const u={};return{p,u:n=>n in u?u[n]:u[n]=gl.getUniformLocation(p,n)}};   // シェーダーに無い名前(null)も覚えて、毎フレーム探し直さない
 let PS,PB,PM,PO,PP,HD,glow,blk,envT,fb,ft,fb2,ft2,noise,W,H,SW,SH,Q=1;
 const tex=(src,wrap,al)=>{const t=gl.createTexture();gl.bindTexture(gl.TEXTURE_2D,t);gl.texImage2D(gl.TEXTURE_2D,0,al?gl.RGBA8:gl.RGB8,al?gl.RGBA:gl.RGB,gl.UNSIGNED_BYTE,src);for(const k of[gl.TEXTURE_MIN_FILTER,gl.TEXTURE_MAG_FILTER])gl.texParameteri(gl.TEXTURE_2D,k,gl.LINEAR);gl.texParameteri(gl.TEXTURE_2D,gl.TEXTURE_WRAP_S,wrap?gl.REPEAT:gl.CLAMP_TO_EDGE);gl.texParameteri(gl.TEXTURE_2D,gl.TEXTURE_WRAP_T,gl.CLAMP_TO_EDGE);return t};
 function setup(){
