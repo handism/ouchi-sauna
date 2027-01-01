@@ -400,10 +400,11 @@ vec3 smoothSky(vec2 u){vec3 c=texture(C,u).rgb;float a=6.2832*fract(sin(dot(gl_F
   for(int i=0;i<2;i++){vec2 v=vec2(cos(a),sin(a))*q*(i==0?30.:12.)/vec2(8192.,4096.),w=vec2(-v.y*.5,v.x*2.);vec3 A1=texture(C,u+v).rgb,A2=texture(C,u-v).rgb,A3=texture(C,u+w).rgb,A4=texture(C,u-w).rgb,m=(A1+A2+A3+A4)*.25,e=max(max(abs(A1-c),abs(A2-c)),max(abs(A3-c),abs(A4-c)));
     c=mix(c,m,smoothstep(.030,.014,max(e.r,max(e.g,e.b))));a+=1.9;}
   return c;}
-vec2 tubSlope(vec2 p,out vec2 wave){float T=time;vec2 g=vec2(0);float l=.55,a=.0085;int N=pane>0.?3:4;   // wave: 風のさざ波だけの傾き(すくった水の波紋は含まない)
-  for(int i=0;i<N;i++){float e=l*.12,z=T*(.10+.07*float(i))+float(i)*.31;vec2 q=p+vec2(.05,.03)*T*float(i+1)*.4;float c=oct(q,l,z);g+=a*vec2(oct(q+vec2(e,0),l,z)-c,oct(q+vec2(0,e),l,z)-c)/e;l*=.45;a*=pane>0.?.36:.48;}
+vec2 slow;   // さざ波のうち、いちばん大きくゆるやかな波だけの傾き
+vec2 tubSlope(vec2 p,out vec2 wave){slow=vec2(0);float T=time;vec2 g=vec2(0);float l=.55,a=.0085;int N=pane>0.?3:4;   // wave: 風のさざ波だけの傾き(すくった水の波紋は含まない)
+  for(int i=0;i<N;i++){float e=l*.12,z=T*(.10+.07*float(i))+float(i)*.31;vec2 q=p+vec2(.05,.03)*T*float(i+1)*.4;float c=oct(q,l,z);g+=a*vec2(oct(q+vec2(e,0),l,z)-c,oct(q+vec2(0,e),l,z)-c)/e;if(i==0)slow=g;l*=.45;a*=pane>0.?.36:.48;}
   g*=pane>0.?.28:2.6;   // 冬の森: 風のない静かな水面。波を強めると、映った幹や枝がくねる線や輪になって、油や大理石の模様に見える。夕暮れ: 海風のさざ波。細かい波まで立たせて、夕焼けを小さなきらめきに崩す。強くしすぎると、映り込みに輪の模様が出る
-  wave=g;
+  wave=g;slow*=pane>0.?.28:2.6;
   for(int i=0;i<4;i++){float t=rip[i].z;if(t<0.||t>9.)continue;vec2 v=p-rip[i].xy;float r=length(v)+1e-3;   // 手ですくった波紋
     for(int k=0;k<3;k++){vec2 c=v;if(k==1)c.x=2.*(tub.y-rip[i].x)-v.x;if(k==2)c.y=2.*(tub.w-rip[i].y)-v.y;float q=length(c)+1e-3,x=q-t*.62;vec2 dr=c/q;if(k==1)dr.x=-dr.x;if(k==2)dr.y=-dr.y;g+=dr*.20*cos(x*34.)*exp(-x*x*26.)*exp(-t*.45)/(1.+q*1.6)*(k==0?1.:.6);}}
   for(int i=0;i<dn;i++){float t=drp[i].z;if(t<0.)continue;vec2 v=p-drp[i].xy;float r=length(v)+1e-4,x=r-t*.27;if(abs(x)<.11)g+=v/r*drp[i].w*cos(x*125.)*exp(-x*x*620.)*exp(-t*2.)*smoothstep(0.,.015,r);}   // しずくの小さな波紋
@@ -412,7 +413,7 @@ vec2 tubSlope(vec2 p,out vec2 wave){float T=time;vec2 g=vec2(0);float l=.55,a=.0
 float agit(vec2 p){float s=0.;for(int i=0;i<4;i++){float t=rip[i].z;if(t<0.||t>9.)continue;float x=length(p-rip[i].xy)-t*.62;s+=.030*smoothstep(.45,-.10,x)*exp(-t*.50)*smoothstep(0.,.25,t);}return min(s,.034);}
 // 手からこぼれて落ちるしずくと、はね上がった粒: 向こうの景色が上下逆さに縮んで透けるので、上が暗く、下に空の明かりが集まる。白い線で描くと、画面の傷に見える
 vec3 spill(vec3 c,vec3 am){
-  for(int i=0;i<sn;i++){vec2 a=seg[i].xy,b=seg[i].zw-a,v=gl_FragCoord.xy-a;float R=abs(srad[i]),k=clamp(dot(v,b)/max(dot(b,b),1e-4),0.,1.);vec2 w=(v-b*k)/max(R,.9);float r=length(w);if(r>1.5)continue;
+  for(int i=0;i<sn;i++){vec2 a=seg[i].xy,b=seg[i].zw-a,v=gl_FragCoord.xy-a;float R=abs(srad[i]),k=clamp(dot(v,b)/max(dot(b,b),1e-4),0.,1.);vec2 w=(v-b*k)/max(R*mix(.55,1.,k),.9);float r=length(w);if(r>1.5)continue;
     float e=smoothstep(1.25,.70,r)*min(R/.9,1.)*(.30+.70*k),y=smoothstep(.55,-.75,w.y);   // y: 粒の下側ほど1
     vec3 q=c*mix(.42,.80,y)+(am*.70+lv.x*vec3(.040,.026,.013))*y*smoothstep(1.1,.3,r)+(am*1.5+lv.x*vec3(.05,.032,.016))*smoothstep(.42,.10,length(w-vec2(-.30,.36)))*smoothstep(1.,2.4,R);c=mix(c,q,e*.92);}
   return c;}
@@ -469,26 +470,27 @@ float net(vec2 p){
 vec3 water(vec3 d){
   float t=(wz-eye.z)/min(d.z,-1e-4);vec3 P=eye+d*t,n;vec2 wv,sl=tubSlope(P.xy,wv);float ag=agit(P.xy);
   {float k=smoothstep(.0,.014,ag);sl=(sl-wv)*(1.+.8*k);wv*=1.-.85*k;sl+=wv;}   // 手ですくった波紋が通る所は、風のさざ波を静める。そのままだと、波紋が細かい波に埋もれて見えない
-  n=normalize(vec3(-sl,1.));float c=max(dot(-d,n),0.),F=.02+.98*pow(1.-c,5.);
+  n=normalize(vec3(-sl+wv*(pane>0.&&tbon<=0.?.70*smoothstep(.62,.32,-d.z):0.),1.));float c=max(dot(-d,n),0.),F=.02+.98*pow(1.-c,5.);
   vec3 q=reflect(d,n);q.z=abs(q.z);q=normalize(q);vec3 qb=q;if(pane<=0.){qb=reflect(d,normalize(vec3(wv*.62-sl,1.)));qb.z=abs(qb.z);}vec3 lb=bulbs(P,qb,tanf*3./res.y)*lv.x;   // 夕暮れの電球は、波を弱めて映す。細かい波のままだと、砕けて火花のように散らばる
   vec3 fill=vec3(0);
   if(tbon<=0.){float s=min(max(q.y+.013*q.x,dot(q.xy,vec2(.906,-.424))),max(q.y*.985-.171*q.z,(q.x+.345*q.z)*.94));   // 映った小屋(壁の角と軒)のふちまでの角度。空の側が正
     // 暗い小屋と明るい空の境が線で切れて見えないよう、ふちの近くはさざ波でほどき、小屋の側へ空の明かりをなだらかに足す
     ag=max(ag,.075*smoothstep(.24,.0,abs(s)));float g=smoothstep(-.09,.09,s),h=mix(.20,1.,smoothstep(-.75,.12,s));
     fill=skyGlow()*max(h-g,0.)*mix((snow>0.?.30:.85),1.,smoothstep(.45,.85,q.z));}
-  ag=max(ag,pane>0.?mix(.0025,.0035,smoothstep(.55,.15,c)):mix(.006,.010,smoothstep(.12,.45,c)));   // 冬の森: 鏡に近い水面に、幹や枝を素直に映す。ぼかすと、くもったガラスに見える。夕暮れ: 映り込みは、ぼかさずに、さざ波の傾き(tubSlope)で崩す。大きくぼかすと、濁った水や煙に見える
+  ag=max(ag,pane>0.?(tbon>0.?mix(.0025,.0035,smoothstep(.55,.15,c)):mix(.0008,.0026,smoothstep(.30,.62,c))):mix(.006,.010,smoothstep(.12,.45,c)));   // 冬の森: 鏡に近い水面に、幹や枝を素直に映す。奥の縁ぎわほど、くっきり静かに映す(n の波も弱める)。ぼけと波が強いと、雪をかぶったトウヒの映り込みが、うろこや割れた樹皮に見える。外気浴の席(tbon>0)から見る浅い角度では、くっきりさせると角ばった切れ端に見えるので、やわらかいままにする。夕暮れ: 映り込みは、ぼかさずに、さざ波の傾き(tubSlope)で崩す。大きくぼかすと、濁った水や煙に見える
   if(pane<=0.)for(int i=0;i<3;i++){vec2 e=normalize((i==0?vec2(7.22,4.38):i==1?vec2(7.22,1.):vec2(7.22,-2.45))-eye.xy);if(dot(q.xy,e)>0.)ag=max(ag,.055*smoothstep(.10,.03,abs(q.x*e.y-q.y*e.x)));}   // 電球を吊る柱の方向だけはぼかす。くっきり映ると、さざ波で折れ曲がって落書きのような線になる
   vec3 env=rough(q,ag,c)+fill;if(pane<=0.)env=mix(env,dot(env,vec3(.3,.5,.2))*vec3(1.30,.93,.80),.38*smoothstep(.08,.30,c));if(pane>0.)env=mix(env,dot(env,vec3(.3,.5,.2))*vec3(.90,.98,1.30),.45);   // 冬の森: 青い空がそのまま映ると、暗い板の継ぎ目や節が真っ青に、映った幹が黄土色の帯に見えるので、青みを抑える
   vec3 refl=env+lb;wglow=smoothstep(.15,1.2,lb.r*F);
-  vec3 f=refract(d,n,1./1.33),lo=vec3(tub.x,tub.z,-.60),hi=vec3(tub.y,tub.w,wz),k=(mix(lo,hi,step(0.,f))-P)/(f+sign(f)*1e-5+1e-7);float s=max(min(k.x,min(k.y,k.z)),0.);
+  // 夕暮れの底は、ゆるやかな波とすくった波紋だけで揺らす。細かいさざ波まで効かせると、板の継ぎ目が細かくくねって、しわの寄った布に見える
+  vec3 f=refract(d,pane>0.?n:normalize(vec3(wv-sl-slow,1.)),1./1.33),lo=vec3(tub.x,tub.z,-.60),hi=vec3(tub.y,tub.w,wz),k=(mix(lo,hi,step(0.,f))-P)/(f+sign(f)*1e-5+1e-7);float s=max(min(k.x,min(k.y,k.z)),0.);
   if(tbon>0.){float j=(-.20-P.z)/f.z;if(P.y+f.y*j<2.95)s=min(s,j);}   // 手前の壁ぎわにある腰掛け
   vec3 Q=P+f*s,b;b=tbon>0.?inTub(Q):deep(Q,s);
   float ca=net((Q.xy+Q.z*.6)*3.4)*.75+net((Q.yx-Q.z*.5)*5.3+7.)*.35;   // 底で揺れる光の網。大小2枚を重ねる
   float cl=.62*mix(.24,1.,min(lv.x/1.7,1.));b*=exp(-s*vec3(.42,.17,.12))*(.88+ca*cl+(.62-cl)*.2);   // 網は主に水中灯の光でできるので、照明を落とすと淡くなる(底の平均の明るさは変えない)
   {float g=Q.y-2.95;b+=lv.x*vec3(.030,.0165,.0070)*exp(-g*g*(g<0.?9.:5.))*min(s,1.);if(pane>0.)b+=lv.x*vec3(.0060,.0036,.0018)*min(s,1.);}   // 水中灯のまわりの水が、うっすら光る。座面のふちと床の境をなじませる
   if(pane>0.)b=mix(b,dot(b,vec3(.3,.5,.2))*vec3(.88,.98,1.22),.62*min(lv.x/1.7,1.))*mix(1.,.85,min(lv.x/1.7,1.));   // 冬の森: 灯りに照らされた底板の橙色がそのまま透けると、幹の映った所だけ黄土色のしみに見えるので、水の色へ寄せて少し暗くする
-  if(pane<=0.){vec3 up=skyGlow();float k=1.-exp(-s*1.5);b=b*mix(vec3(1),vec3(.66,.88,.98),k)+(up*vec3(.016,.030,.036)+lv.x*vec3(.0008,.0014,.0014))*k;F=min(F*1.45,1.);}   // 夕暮れ: 水に散った空と灯りの色を深さに応じて重ねる。無いと、底板がじかに見えて水が無いように見える
-  if(tbon<=0.){vec3 up=skyGlow();float k=1.-exp(-s*s*1.1);b=mix(b,up*(pane>0.?vec3(.036,.047,.044):vec3(.014,.050,.064))+lv.x*(pane>0.?vec3(.0065,.0120,.0115):vec3(.0016,.0105,.0125)),(pane>0.?.70:.68)*k);F=min(F*(pane>0.?1.6:1.35),1.);}   // 水そのものの色。深い所ほど底板の色に勝つ
+  if(pane<=0.){vec3 up=skyGlow();float k=1.-exp(-s*1.5);b=b*mix(vec3(1),vec3(.42,.80,.92),k)+(up*vec3(.012,.040,.046)+lv.x*vec3(.0008,.0030,.0032))*k;F=min(F*mix(1.45,.7,smoothstep(.25,.62,c)),1.);}   // 夕暮れ: 水に散った空と灯りの色を深さに応じて重ねる。無いと、底板がじかに見えて水が無いように見える。映り込み(F)は奥だけ強め、手前では弱める。手前まで強めると、薄紫の膜がかかって煙か濁りに見える
+  if(tbon<=0.){vec3 up=skyGlow();float k=1.-exp(-s*s*1.1);b=mix(b,up*(pane>0.?vec3(.036,.047,.044):vec3(.014,.050,.064))+lv.x*(pane>0.?vec3(.0065,.0120,.0115):vec3(.0016,.0105,.0125)),(pane>0.?.70:.68)*k);F=min(F*(pane>0.?1.6:mix(1.35,.7,smoothstep(.25,.62,c))),1.);}   // 水そのものの色。深い所ほど底板の色に勝つ
   return mix(b+refl*vec3(.0,.006,.007),refl,F);}
 // 降る雪の手前にある物。床・小屋・屋根・浴槽・椅子・テーブル・鉢を箱で表し、最初に当たるまでの距離を返す
 float slab(vec3 e,vec3 d,vec3 a,vec3 b){vec3 v=1./(d+vec3(1e-6)),p=(a-e)*v,q=(b-e)*v,l=min(p,q),h=max(p,q);float n=max(max(l.x,l.y),max(l.z,0.));return min(h.x,min(h.y,h.z))>n?n:99.;}
@@ -774,9 +776,9 @@ function scoop(c,to,t,noise,at){   // すくい上げる→手からこぼれる
 }
 $('splash').onclick=()=>{const x=3.3+(R()-.5)*.5,y=3.62+(R()-.5)*.3;rips.unshift({x,y,t:0});rips.length=Math.min(4,rips.length);
   const at=[...Array.from({length:20},()=>.5+1.5*R()**1.35),...Array.from({length:5},(_,i)=>1.75+i*.26+R()*.2)];   // しずくが水面に届く時刻(秒)。音と絵で同じものを使い、最後の5つはゆっくり滴る
-  for(const [i,a] of at.entries()){const w=R()*6.283,q=Math.sqrt(R())*(i<20?.19:.09);drops.push({x:x+Math.cos(w)*q,y:y+Math.sin(w)*q*.7,t:-a,h:.20+R()*.13,r:i<20?.0016+R()*R()*.0028:.0036+R()*.001})}
-  for(let i=0;i<46;i++){const w=R()*6.283,q=Math.sqrt(R())*.13;drops.push({x:x+Math.cos(w)*q,y:y+Math.sin(w)*q*.7,t:-(.42+.95*R()**1.5),h:.14+R()*.16,r:.0011+R()*R()*.0020})}   // 指の間からこぼれる細かい粒
-  for(let i=0;i<22;i++){const w=R()*6.283,v=.55+R()*.75,T=v/4.9,u=.12+R()*.34;drops.push({x:x+Math.cos(w)*(.07+u*T),y:y+Math.sin(w)*(.07+u*T),t:-(T+.06+R()*.16),h:0,v,u:Math.cos(w)*u,w:Math.sin(w)*u,r:.0013+R()*R()*.0034})}   // すくい上げた瞬間に、水面からはね上がる粒
+  for(const [i,a] of at.entries()){const w=R()*6.283,q=Math.sqrt(R())*(i<20?.19:.09);drops.push({x:x+Math.cos(w)*q,y:y+Math.sin(w)*q*.7,t:-a,h:.20+R()*.13,u:Math.cos(w)*R()*.16,w:Math.sin(w)*R()*.16,r:i<20?.0018+R()*R()*.0030:.0036+R()*.001})}
+  for(let i=0;i<64;i++){const w=R()*6.283,q=Math.sqrt(R())*.13;drops.push({x:x+Math.cos(w)*q,y:y+Math.sin(w)*q*.7,t:-(.42+.95*R()**1.5),h:.14+R()*.16,u:Math.cos(w)*R()*.26,w:Math.sin(w)*R()*.26,r:.0011+R()**3*.0030})}   // 指の間からこぼれる細かい粒
+  for(let i=0;i<38;i++){const w=R()*6.283,v=.45+R()*.95,T=v/4.9,u=.12+R()*.34;drops.push({x:x+Math.cos(w)*(.07+u*T),y:y+Math.sin(w)*(.07+u*T),t:-(T+.06+R()*.16),h:0,v,u:Math.cos(w)*u,w:Math.sin(w)*u,r:.0011+R()**2.5*.0042})}   // すくい上げた瞬間に、水面からはね上がる粒
   if(ac)scoop(ac,mas,ac.currentTime+.02,buf,at)};
 let nextL=0;   // 浴槽のふちで、ときどき小さく鳴る水音
 function lapping(now){if(!ac||now<nextL||kind(seat)!=='cold')return;const t=ac.currentTime+.02;for(let i=0,n=2+R()*4|0;i<n;i++)bubble(ac,lapG,t+R()*.5,210+R()*420,.022+R()*.03,.03+R()*.03);nextL=now+1400+R()*3200}
@@ -888,7 +890,7 @@ function setSplash(P,K){
   for(const p of rips)p.t+=K.dt;for(const p of drops)p.t+=K.dt;while(drops.some(p=>p.t>1.8))drops.splice(drops.findIndex(p=>p.t>1.8),1);
   const wet=drops.filter(p=>p.t>=0&&p.t<1.3&&p.r>.0021).slice(-26),seg=[],rad=[];   // wet: 水面に届いたしずく、seg: 落ちている途中のしずく(画面上の線)
   if(seat==='cold'&&!calm.matches)for(const p of drops){const v=p.v||0,T=(v+Math.sqrt(v*v+19.6*p.h))/9.8,k=T+p.t;if(p.t>=0||k<=.02||rad.length>47)continue;
-    streak(K,q=>[p.x-(p.u||0)*(T-q),p.y-(p.w||0)*(T-q),.235+p.h+v*q-4.9*q*q],k,p.r,seg,rad,.007)}
+    streak(K,q=>[p.x-(p.u||0)*(T-q),p.y-(p.w||0)*(T-q),.235+p.h+v*q-4.9*q*q],k,p.r,seg,rad,.0026)}
   const q=new Float32Array(12).fill(-1);rips.forEach((p,i)=>q.set([p.x,p.y,p.t],i*3));P.v(3,'rip',q);
   P.i('dn',wet.length);if(wet.length)P.v(4,'drp',wet.flatMap(p=>[p.x,p.y,p.t,p.r*32]));
   setStreaks(P,seg,rad);if(rad.length){const m=Math.max(1,...rad)*1.6+1,x=seg.filter((_,i)=>i%2<1),y=seg.filter((_,i)=>i%2);P.f('sbox',Math.min(...x)-m,Math.min(...y)-m,Math.max(...x)+m,Math.max(...y)+m)}}
