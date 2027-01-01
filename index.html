@@ -554,11 +554,14 @@ void main(){
   if(lit>0.&&d.z>0.){vec3 sk=decN(texture(C,vec2(.5,.15)).rgb,mx.z);n+=glass(d,lit,sk,max(decN(texture(C,uvOf(SUN)).rgb,mx.z),sk));}
   if(m.x>.004)n=mix(n,sea(d,n),m.x);
   n=shore(u,d,n,m.x);
-  if(pane>0.&&d.x<0.){   // 扉のガラスに映る雪と林: 青くて明るく、奥の黒いストーブや桶が青く透けて見えるので、弱めて色も薄くする。中が明るいほど映り込みは目立たない。蝶番(金具)は除く
+  if(d.x<0.){   // 扉のガラスに映る雪と林: 青くて明るく、奥の黒いストーブや桶が青く透けて見えるので、弱めて色も薄くする。中が明るいほど映り込みは目立たない。蝶番(金具)は除く
     float t=(1.5035-eye.x)/d.x,g=t*tanf*1.4/res.y;vec2 p=(eye+d*(1.512-eye.x)/d.x).yz,q=(eye+d*(1.53-eye.x)/d.x).yz,b=(eye+d*t).yz,a=smoothstep(vec2(1.21,.012)-g,vec2(1.21,.012)+g,min(b,q))*smoothstep(vec2(1.85,1.918)+g,vec2(1.85,1.918)-g,max(b,q));   // b: ガラス、p: 蝶番、q: 手前の枠の縁
 
-    float h=min(abs(p.y-.30),abs(p.y-1.65)),k=pane*a.x*a.y*(1.-smoothstep(1.79-g,1.79+g,p.x)*smoothstep(.04+g,.04-g,h));
-    n=mix(n,mix(n,dot(n,vec3(.3,.5,.2))*vec3(.75,.95,1.25),.45)*mix(.55,.24,smoothstep(0.,1.2,lv.x)),k);}
+    float h=min(abs(p.y-.30),abs(p.y-1.65)),hg=smoothstep(1.79-g,1.79+g,p.x)*smoothstep(.04+g,.04-g,h),k=pane*a.x*a.y*(1.-hg);
+    n=mix(n,mix(n,dot(n,vec3(.3,.5,.2))*vec3(.75,.95,1.25),.45)*mix(.55,.24,smoothstep(0.,1.2,lv.x)),k);
+    // 蝶番: 平らな鋼に空が一面に映り、暗い壁に白い四角が浮いて見えるので、鈍い鉄の色に落とす。ねじ2本と、上の縁の細い照り返しで金具と分かるようにする。1.843: 枠(x=1.518)に隠れる所
+    hg=max(hg,smoothstep(1.786-g,1.786+g,p.x)*smoothstep(.042+g,.042-g,h))*smoothstep(1.843+g,1.843-g,mix(p.x,q.x,.31));float s=smoothstep(.0065+g,.0065-g,length(vec2(p.x-1.817,h-.020)));
+    float e=mix(.16,.34,smoothstep(.034,.040,p.y>1.?p.y-1.65:p.y-.30))*(1.-.55*s);n=mix(n,n*e,hg);col=mix(col,col*mix(.45,1.,e),hg);}
   col+=n*lv.z;
   vec2 fq=(u-frr.xy)/(frr.zw-frr.xy);
   if(frr.z>0.&&all(greaterThan(fq,vec2(0)))&&all(lessThan(fq,vec2(1)))){   // 扉ごしに見える火の明かりと、炉の窓の炎。照明を消すと目が慣れて明るく見える
