@@ -64,7 +64,7 @@ input{accent-color:#ffb066;width:96px;height:44px;margin:0}
 const $=i=>document.getElementById(i),clamp=(x,a,b)=>Math.max(a,Math.min(b,x)),R=Math.random,cv=$('c');
 const calm=matchMedia('(prefers-reduced-motion:reduce)');
 const gl=cv.getContext('webgl2',{antialias:false,alpha:false,powerPreference:'high-performance',preserveDrawingBuffer:false});
-const front=()=>innerHeight>innerWidth*1.2?[.52,-.17]:[.2,-.12];   // サウナ室での最初の向き。縦長の画面では、窓とストーブの両方は入らないのでストーブを中央に置く
+const front=k=>{const tall=innerHeight>innerWidth*1.2;return k==='left'?tall?[1.15,-.17]:[.82,-.12]:tall?[.52,-.17]:[.2,-.12]};   // サウナ室での最初の向き。縦長の画面では、窓とストーブの両方は入らないのでストーブを中央に置く
 let M,seat,[yaw,pit]=front(),fov=78,vy=0,vp=0,ready=false,entered=false;
 const fail=t=>{$('enter').textContent=t;$('enter').disabled=true};
 
@@ -643,12 +643,13 @@ const undo=()=>{const S=cache[seat];if(!S?.t)return;goal=seat;view=S.v;mark('#se
 const tell=()=>cv.setAttribute('aria-label',`${kind(seat)==='sauna'?'サウナ室の':''}${names[seat]}から見た全方位映像。景色は${views[view].name}。ドラッグか矢印キーで見回せます`);
 let turn=0,goal;   // goal: 移動先の席(移動中に景色を変えても行き先を忘れない)
 async function sit(k,quiet,onp){
-  goal=k;const me=++turn,move=seat!==k,far=kind(k)!==kind(seat||k);mark('#seats',k);
+  goal=k;const me=++turn,move=seat!==k,far=kind(k)!==kind(seat||k),turned=move&&[k,seat].includes('left');mark('#seats',k);
   if(move&&!quiet)$('fade').classList.add('on');
   try{
     await Promise.all([cache[k]?.t&&cache[k].v===view?0:loadSeat(k,'1k',onp),env(),move&&!quiet?wait(360):0]);if(me!==turn)return;
     seat=k;tell();
-    if(far){[yaw,pit]={sauna:front(),cold:[-.12,-.16],rest:[-.10,-.06]}[kind(k)];vy=vp=0;timerReset()}
+    if(far||turned){[yaw,pit]={sauna:front(k),cold:[-.12,-.16],rest:[-.10,-.06]}[kind(k)];vy=vp=0}   // 左の席は石の方角がほかの席と大きく違うので、サウナ室の中の移動でも向きを直す
+    if(far)timerReset();
     for(const e of document.querySelectorAll('[data-in]'))e.hidden=e.dataset.in!==kind(k);
     if(ac){place();mixer()}
   }catch(e){if(me!==turn)return;undo();throw e
