@@ -213,7 +213,7 @@ const STEAM=HEAD+`
 uniform sampler2D dep;uniform sampler3D noi;uniform vec4 pours[6];uniform vec3 st;uniform float haze,wind,dim;uniform vec3 air;   // dim: 照明を消すほど1に近づく
 float N(vec3 p){return texture(noi,p).r;}
 float dens(vec3 p){
-  vec3 q=p-st;float top=2.25-p.z,r=length(q.xy),sum=haze*(.25+.75*smoothstep(.4,2.2,p.z));
+  vec3 q=p-st;float top=2.25-p.z,r=length(q.xy),sum=haze*(.14+.62*smoothstep(.5,2.2,p.z));
   float idle=.035*exp(-r*r/.03)*smoothstep(-.02,.1,q.z)*exp(-max(q.z,0.)*2.2);
   for(int i=0;i<6;i++){float t=pours[i].x;if(t<0.||t>40.)continue;
     float a=pours[i].y,h=2.1*(1.-exp(-t*1.25)),sw=.05*sin(p.z*5.+t*2.+a*9.);
@@ -224,6 +224,16 @@ float dens(vec3 p){
   }
   return sum+idle;
 }
+// 水が石に当たった直後に噴き上がる、濃く白い湯気。もくもくした塊が勢いよく昇り、数秒で薄れて天井の層へ移る
+float burst(vec3 p){
+  vec3 q=p-st;if(q.z<-.15||dot(q.xy,q.xy)>.8)return 0.;float s=0.;
+  for(int i=0;i<6;i++){float t=pours[i].x;if(t<0.||t>7.)continue;float a=pours[i].y*6.2832,z=max(q.z,0.);
+    vec2 c=q.xy-vec2(0.,-.05)-.06*vec2(cos(a),sin(a))*(1.-z);c+=.10*z*vec2(sin(z*5.-t*3.+a),cos(z*4.-t*2.6+a));
+    float h=1.5*(1.-exp(-t*1.5))+.06,w=.15+.24*z+.05*min(t,2.),y=q.z-1.9*(1.-exp(-t*.9))-t*.22;   // h: 湯気の頭の高さ、y: 湯気と一緒に昇る座標
+    vec3 k=vec3(c/(1.+z*.5),y*.8)+a;float n=N(k*.95)*.55+N(k*2.3+.4)*.30+N(k*5.1+.7)*.15;
+    float e=exp(-dot(c,c)/(w*w))*smoothstep(-.10,.02,q.z)*smoothstep(h+.05,h-.30,q.z);
+    s+=max(e*1.25+(n-.5)*2.6-.42,0.)*smoothstep(0.,.04,e)*smoothstep(0.,.12,t)*exp(-t*.62);}
+  return s*13.;}
 // 天井の埋め込み灯(位置・向き・強さは描画に使ったものと同じ)が、湯気のこの点を照らす強さ
 float down(vec3 p,vec3 l,vec3 a,out vec3 h){vec3 v=p-l;float q=dot(v,v);h=-v*inversesqrt(q+1e-4);return smoothstep(.45,.98,-dot(h,a))/(.55+q);}
 void main(){
@@ -231,11 +241,12 @@ void main(){
   float jit=fract(52.9829189*fract(dot(gl_FragCoord.xy,vec2(.06711056,.00583715))));
   const int S=30;float dt=far/float(S),T=1.;vec3 L=vec3(0);
   for(int i=0;i<S;i++){
-    float t=(float(i)+jit)*dt;vec3 p=eye+d*t;float b=dens(p);if(b<.004)continue;
+    float t=(float(i)+jit)*dt;vec3 p=eye+d*t;float b=dens(p),bs=burst(p);if(b+bs<.004)continue;
     vec3 a=vec3(0,wind*time*.0,-time*.16);
     float w=N(p*.35+a*.3);vec3 wp=p+(w-.5)*.5;
     float n0=N(wp*.75+a),n=n0*.55+N(wp*1.7+a*1.7+.3)*.3+N(wp*4.1+a*2.6+.7)*.15;
     b*=mix(smoothstep(.42,.68,n)*mix(.28,2.35,smoothstep(.36,.66,N(p*.27+a*.25+.6))),smoothstep(.42,.76,n),dim)*1.9;   // 一様なかすみを減らし、筋を残す(部屋じゅうに色つきの膜や、茶色い煙がかかったように見えるため)
+    b+=bs*mix(1.,.55,dim);float wh=bs/(b+1e-4);   // wh: 噴き上がったばかりの湯気の割合。濃い湯気は中で光が何度も散って、白く明るい
     float up=smoothstep(.3,2.2,p.z);
     // 石壁上のライン照明、背もたれ照明、炉の光
     float ld=0.;
@@ -246,6 +257,7 @@ void main(){
     e+=lv.z*air*.012+lv.y*flick*mix(vec3(.0045,.00145,.0004),vec3(.0036,.0021,.00135),dim);   // 窓の光と、火に照らされた部屋の照り返し(描いた画像の全方向の平均)
     if(dim>0.){vec3 w=p-vec3(-.85,2.66,1.42),v=p-vec3(1.48,1.53,1.05);float q=dot(g,g);   // 照明を消したとき: 炉の近くの湯気は火に、窓と扉の近くの湯気は外の光に照らされる
       e+=dim*(lv.y*flick*vec3(1.,.58,.30)*.018/(.10+q*q*1.4)*smoothstep(2.1,1.9,p.y)+lv.z*air*.060*(1./(.22+dot(w,w))+1.3/(.35+dot(v,v))));}
+    e*=mix(vec3(1),mix(vec3(1.52,1.68,1.84),vec3(1.5,1.6,1.7),dim),wh);
     float k=b*dt*mix(1.1,.66,dim),x=exp(-k);L+=T*(1.-x)*e;T*=x;if(T<.02)break;
   }
   o=vec4(L,T);
@@ -498,9 +510,10 @@ vec4 vapor(vec3 d,vec3 am){
   for(int i=0;i<15;i++){   // 目の位置は変わらないので、距離を固定した層で足せばざらつきが出ない
     vec3 p=eye+d*(.36+float(i)*dt);float k=clamp((p.y-A0.y)/AB.y,0.,1.);vec3 q=p-A0-AB*k;float h=q.z;if(h<-.12||h>1.1)continue;
     float g=max(h,0.);q.x-=.16*g*g+.05*sin(g*5.-time*.9+k*4.)*g;float r=dot(q.xy,q.xy),w=.17+.22*g,b=exp(-r/(w*w))*smoothstep(-.12,.10,h)*exp(-g*1.7)*smoothstep(1.1,.6,h);if(b<.01)continue;
-    vec3 s=vec3(p.x-g*.12,p.y,p.z*.45-time*.11);vec2 v=vec2(texture(noi,s*.8+vec3(.3,.1,0)).r,texture(noi,s*.8+vec3(.8,.6,0)).r)-.5;   // 立ちのぼりながら左右によじれる
-    float m=texture(noi,s*vec3(1.1,1.1,.9)+vec3(.5,.2,-time*.02)).r,f=texture(noi,s*vec3(2.3,2.3,1.3)+vec3(v*1.6*(.4+g),0.)).r;   // m: 湯気の出ている所と切れ間、f: 細い筋
-    float n=smoothstep(.42,.62,m)*(.12+smoothstep(.135,.0,abs(f-.5))*(.35+.65*smoothstep(.40,.66,m)));
+    vec3 s=vec3(p.x-g*.12,p.y,p.z*1.25-time*.15);vec2 v=vec2(texture(noi,s*.9+vec3(.3,.1,0)).r,texture(noi,s*.9+vec3(.8,.6,0)).r)-.5;s+=vec3(v,(v.x-v.y)*.7)*(.42+.60*g);   // 立ちのぼりながら渦を巻く。縦に引き伸ばすと、日差しの筋に見える
+    float m=texture(noi,s*1.05+vec3(.5,.2,-time*.02)).r;if(m<.45)continue;   // m: 湯気の出ている所と切れ間。切れ間は計算を省く
+    s+=vec3(texture(noi,s*2.1+.15).r-.5,texture(noi,s*2.1+.55).r-.5,0.)*.19;float f=texture(noi,s*2.6).r*.62+texture(noi,s*5.7+.4).r*.38;   // f: 細かいほつれ
+    float n=smoothstep(.45,.64,m)*(.10+1.25*smoothstep(.46,.68,f));
     float a=1.-exp(-b*mix(1.15,.55,k)*n*body*cut*dt*8.5);vec3 e=p-vec3(6.02,.86,.62);
     L+=T*a*(sky+lv.x*vec3(1.,.52,.22)*.010/(.10+dot(e,e)));T*=1.-a;}
   return vec4(L,1.-T);}
