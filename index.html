@@ -449,8 +449,12 @@ vec3 rough(vec3 q,float b,float c){
   if(b<.001)return mirror(q);
   vec3 x=normalize(cross(q,vec3(0,1,.01))),y=cross(q,x),s=mirror(q);float a=6.2832*grain();
   float N=pane>0.?8.:c>.72?3.:6.;   // 夕暮れの空はなだらかなので、少ない点で足りる。真下に近い向きは映り込みが淡いので、さらに減らす
-  for(float i=0.;i<N;i++){float r=sqrt((i+.6)/N)*b;vec3 v=q+x*cos(a)*r+y*sin(a)*r*1.5;v.z=abs(v.z);s+=mirror(normalize(v));a+=2.39996;}
-  return s/(N+1.);}
+  float lo=s.g,hi=s.g;
+  for(float i=0.;i<N;i++){float r=sqrt((i+.6)/N)*b;vec3 v=q+x*cos(a)*r+y*sin(a)*r*1.5;v.z=abs(v.z);v=mirror(normalize(v));s+=v;lo=min(lo,v.g);hi=max(hi,v.g);a+=2.39996;}
+  if(pane>0.||hi<lo*1.35)return s/(N+1.);
+  // 夕暮れの空に、島や林の暗い影が混ざる所だけは点を足す。少ない点のままだと、影の縁に指紋のような細かい縞が出る
+  const float M=18.;float g=fract(grain()*7.13+.37);for(float i=0.;i<M;i++){float r=sqrt((i+g)/M)*b;vec3 v=q+x*cos(a)*r+y*sin(a)*r*1.5;v.z=abs(v.z);s+=mirror(normalize(v));a+=2.39996;}
+  return s/(N+M+1.);}
 // 水底で揺れる光の網: 動く点のうち、近い2つから同じ距離にある所(網の目の境)ほど明るい。3つの境が集まる所は太く光る
 float net(vec2 p){
   p+=1.1*vec2(texture(noi,vec3(p*.17,time*.021)).r,texture(noi,vec3(p*.17+.5,time*.023)).r)+.40*vec2(texture(noi,vec3(p*.43+.2,time*.04)).r,texture(noi,vec3(p*.43+.7,time*.043)).r);vec2 c=floor(p),f=p-c;float s=0.,m=0.,z=smoothstep(.35,.65,texture(noi,vec3(p*.11+.3,time*.03)).r),k=mix(5.5,9.5,z);   // k: 線の細さ。場所によって変える。細くしすぎると、床のひび割れに見える
