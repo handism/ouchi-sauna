@@ -424,11 +424,18 @@ vec3 bounce(vec3 D,vec3 a){
 uniform sampler2D tb;uniform float tbon;
 vec3 inTub(vec3 Q){vec3 e=normalize(Q-vec3(3.3,3.02,.62));vec2 p=e.xy/max(length(e.xy),1e-4)*acos(clamp(-e.z,-1.,1.))/1.39626*.5+.5;float h=1./float(textureSize(tb,0).y);p.y=clamp(p.y*.5,h,.5-h);
   return bounce(e,decL(texture(tb,p).rgb,mx.x))*lv.x+decN(texture(tb,p+vec2(0,.5)).rgb,mx.z)*lv.z;}
+// 水風呂の席から見た水の底。底までの水が長いほど輪郭がやわらぐ。くっきりしたままだと、水が無く、濡れた板の床に見える。s: 水の中を通る長さ(m)
+// 腰掛けの板のすき間からは水中灯のすぐ前が見えて、白い切れ端が浮くので、座面のまわりの照明の光には上限をつける
+vec3 bed(vec3 D){vec2 u=uvOf(D);vec3 a=decL(texture(A,u).rgb,mx.x);float y=3.02+D.y*.82/max(-D.z,1e-3),l=max(a.r,1e-4);a*=mix(1.,min(l,.030)/l,smoothstep(2.965,2.945,y));return bounce(D,a)*lv.x+decN(texture(C,u).rgb,mx.z)*lv.z;}
+vec3 deep(vec3 Q,float s){
+  vec3 D=Q-eye;float l=length(D),R=(.0015+.0115*smoothstep(.0,1.3,s))/l;D/=l;vec3 x=normalize(cross(D,vec3(0,1,.01))),y=cross(D,x),c=bed(D);const float N=4.;float a=6.2832*fract(52.9829189*fract(dot(gl_FragCoord.xy,vec2(.06711056,.00583715))));
+  for(float i=0.;i<N;i++){float r=sqrt((i+.6)/N)*R;c+=bed(normalize(D+x*cos(a)*r+y*sin(a)*r));a+=2.39996;}
+  return c/(N+1.);}
 // 手ですくった直後の荒れた水面: 映り込みの向きが急に変わる所は、細かいさざ波で像がほどける。ぼかさないと、枝が等高線のような細い線の渦になる
-vec3 rough(vec3 q,float b){
+vec3 rough(vec3 q,float b,float c){
   if(b<.001)return mirror(q);
   vec3 x=normalize(cross(q,vec3(0,1,.01))),y=cross(q,x),s=mirror(q);float a=6.2832*fract(52.9829189*fract(dot(gl_FragCoord.xy,vec2(.06711056,.00583715))));
-  float N=pane>0.?8.:6.;   // 夕暮れの空はなだらかなので、少ない点で足りる
+  float N=pane>0.?8.:c>.72?3.:6.;   // 夕暮れの空はなだらかなので、少ない点で足りる。真下に近い向きは映り込みが淡いので、さらに減らす
   for(float i=0.;i<N;i++){float r=sqrt((i+.6)/N)*b;vec3 v=q+x*cos(a)*r+y*sin(a)*r*1.5;v.z=abs(v.z);s+=mirror(normalize(v));a+=2.39996;}
   return s/(N+1.);}
 // 水底で揺れる光の網: 動く点のうち、近い2つから同じ距離にある所(網の目の境)ほど明るい。3つの境が集まる所は太く光る
@@ -445,16 +452,17 @@ vec3 water(vec3 d){
     fill=decN(textureLod(C,vec2(.5,.15),0.).rgb,mx.z)*lv.z*max(h-g,0.)*mix((snow>0.?.30:.85),1.,smoothstep(.45,.85,q.z));}
   ag=max(ag,mix(.0045,.0075,smoothstep(.55,.15,c)));   // 静かな水面にも細かいさざ波がある。鏡のままだと、枝や電球のコードが等高線や落書きのような線になる
   if(pane<=0.)ag=max(ag,mix(.012,.040,smoothstep(.12,.45,c)));   // 夕暮れ: 小さな雲のひとかけらが、浮いた落ち葉のような点に見えないよう、さざ波でほどく
-  vec3 env=rough(q,ag)+fill;if(pane<=0.)env=mix(env,dot(env,vec3(.3,.5,.2))*vec3(1.30,.93,.80),.38*smoothstep(.08,.30,c));if(pane>0.)env=mix(env,dot(env,vec3(.3,.5,.2))*vec3(.90,.98,1.30),.45);   // 冬の森: 青い空がそのまま映ると、暗い板の継ぎ目や節が真っ青に、映った幹が黄土色の帯に見えるので、青みを抑える
+  vec3 env=rough(q,ag,c)+fill;if(pane<=0.)env=mix(env,dot(env,vec3(.3,.5,.2))*vec3(1.30,.93,.80),.38*smoothstep(.08,.30,c));if(pane>0.)env=mix(env,dot(env,vec3(.3,.5,.2))*vec3(.90,.98,1.30),.45);   // 冬の森: 青い空がそのまま映ると、暗い板の継ぎ目や節が真っ青に、映った幹が黄土色の帯に見えるので、青みを抑える
   vec3 refl=env+lb;wglow=smoothstep(.15,1.2,lb.r*F);
   vec3 f=refract(d,n,1./1.33),lo=vec3(tub.x,tub.z,-.60),hi=vec3(tub.y,tub.w,wz),k=(mix(lo,hi,step(0.,f))-P)/(f+sign(f)*1e-5+1e-7);float s=max(min(k.x,min(k.y,k.z)),0.);
   if(tbon>0.){float j=(-.20-P.z)/f.z;if(P.y+f.y*j<2.95)s=min(s,j);}   // 手前の壁ぎわにある腰掛け
-  vec3 Q=P+f*s,b;if(tbon>0.)b=inTub(Q);else{vec3 D=normalize(Q-eye);vec2 bu=uvOf(D);b=bounce(D,decL(texture(A,bu).rgb,mx.x))*lv.x+decN(texture(C,bu).rgb,mx.z)*lv.z;}
+  vec3 Q=P+f*s,b;b=tbon>0.?inTub(Q):deep(Q,s);
   float ca=net((Q.xy+Q.z*.6)*3.4)*.75+net((Q.yx-Q.z*.5)*5.3+7.)*.35;   // 底で揺れる光の網。大小2枚を重ねる
   float cl=.62*mix(.24,1.,min(lv.x/1.7,1.));b*=exp(-s*vec3(.42,.17,.12))*(.88+ca*cl+(.62-cl)*.2);   // 網は主に水中灯の光でできるので、照明を落とすと淡くなる(底の平均の明るさは変えない)
   {float g=Q.y-2.95;b+=lv.x*vec3(.030,.0165,.0070)*exp(-g*g*(g<0.?9.:5.))*min(s,1.);if(pane>0.)b+=lv.x*vec3(.0060,.0036,.0018)*min(s,1.);}   // 水中灯のまわりの水が、うっすら光る。座面のふちと床の境をなじませる
   if(pane>0.)b=mix(b,dot(b,vec3(.3,.5,.2))*vec3(.88,.98,1.22),.62*min(lv.x/1.7,1.))*mix(1.,.85,min(lv.x/1.7,1.));   // 冬の森: 灯りに照らされた底板の橙色がそのまま透けると、幹の映った所だけ黄土色のしみに見えるので、水の色へ寄せて少し暗くする
   if(pane<=0.){vec3 up=decN(textureLod(C,vec2(.5,.15),0.).rgb,mx.z)*lv.z;float k=1.-exp(-s*1.5);b=b*mix(vec3(1),vec3(.66,.88,.98),k)+(up*vec3(.016,.030,.036)+lv.x*vec3(.0008,.0014,.0014))*k;F=min(F*1.45,1.);}   // 夕暮れ: 水に散った空と灯りの色を深さに応じて重ねる。無いと、底板がじかに見えて水が無いように見える
+  if(tbon<=0.){vec3 up=decN(textureLod(C,vec2(.5,.15),0.).rgb,mx.z)*lv.z;float k=1.-exp(-s*s*1.1);b=mix(b,up*(pane>0.?vec3(.036,.047,.044):vec3(.020,.050,.060))+lv.x*(pane>0.?vec3(.0065,.0120,.0115):vec3(.0035,.0135,.0140)),(pane>0.?.50:.44)*k);if(pane<=0.)F=min(F*1.35,1.);}   // 水そのものの色。深い所ほど底板の色に勝つ
   return mix(b+refl*vec3(.0,.006,.007),refl,F);}
 // 降る雪の手前にある物。床・小屋・屋根・浴槽・椅子・テーブル・鉢を箱で表し、最初に当たるまでの距離を返す
 float slab(vec3 e,vec3 d,vec3 a,vec3 b){vec3 v=1./(d+vec3(1e-6)),p=(a-e)*v,q=(b-e)*v,l=min(p,q),h=max(p,q);float n=max(max(l.x,l.y),max(l.z,0.));return min(h.x,min(h.y,h.z))>n?n:99.;}
