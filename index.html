@@ -358,7 +358,8 @@ void main(){
     if(all(greaterThan(min(w0,w1),lo))&&all(lessThan(max(w0,w1),hi)))n=mix(n,vec3(.62,1.05,2.1),min(flakes(d,1,99.)*1.3,1.)*snow);}
   if(mk.g>.004){   // 扉のガラスごしの外(緑=ガラスの見えている範囲)。軒下の床には雪を降らせず、灯りはにじませる
     if(snow>0.){float fx=d.z<0.?eye.x-d.x*eye.z/d.z:99.;n=mix(n,vec3(.62,1.05,2.1)*DT,min(flakes(d,1,99.)*1.3,1.)*snow*mk.g*smoothstep(2.6,5.,fx));}
-    glow=max(glow,mk.g*smoothstep(.7,2.,n.r));}
+    glow=max(glow,mk.g*smoothstep(.7,2.,n.r));
+    n*=mix(vec3(1),vec3(1.78,1.94,2.08),mk.g);}   // 画像の扉は光を4割ほどしか通さない濃い色ガラスで、窓の外は明るいのに扉の外だけ夜に見えるので、薄い色ガラスの明るさに戻す(扉ごしの雪が、窓ごしの約7割)
   float t=(gy-eye.y)/d.y;vec3 p=eye+d*t;float gp=max(t,0.)*tanf*1.4/res.y,m=step(0.,t)*inbox(p.xz,gp,0.);
   vec3 p0=eye+d*(gy-.0145-eye.y)/d.y;float m0=step(0.,t)*inbox(p0.xz,gp,0.),mi=step(0.,t)*inbox(p0.xz,gp,.005);m*=m0;   // m0: 扉の枠の内側、mi: 枠の縁の照り返しまで、m: ガラスごしに見える炉の中
   // 12分計の針
