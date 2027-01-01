@@ -628,6 +628,7 @@ const release=S=>{S.t.forEach(drop);S.t=null;for(const n in EXTRA)if(EXTRA[n].fi
 // 席 k の画像をそろえる。すでに持っている分は読み直さない。終わると、S の画像はどれも景色 S.v と画質 S.res に合っている
 async function loadSeat(k,res,onp){
   const S=cache[k]??={t:null,got:{}},w=view,F=views[w].file,P=passes(k,w),old=S.t,same=i=>old&&S.res===res&&S.p[i]===P[i];   // got: 重ねる画像を読んだときの key
+  if(res==='6k')trial();
   const key=e=>e.key?e.key(w,res):'once',stale=Object.keys(EXTRA).filter(n=>S.got[n]!==key(EXTRA[n]));
   const extra=e=>{const u=!(e.fine&&res==='1k')&&e.file(k,F,res);return u?e.must?pic(u):pic(u).catch(()=>null):null};
   const job=[...P.map((p,i)=>same(i)||!p?null:pic(`${k}_${p}_${res}.webp`)),...stale.map(n=>extra(EXTRA[n]))];let n=0;
@@ -638,14 +639,23 @@ async function loadSeat(k,res,onp){
   S.t=P.map((p,i)=>same(i)?old[i]:use(L[i],1));old?.forEach(t=>S.t.includes(t)||drop(t));
   stale.forEach((n,i)=>{const e=EXTRA[n];drop(S[n]);S[n]=use(L[P.length+i],e.wrap,e.al);S.got[n]=S[n]?key(e):null});
   if(stale.includes('w'))S.sf=0;   // 揺れは、止まった所から始める
-  S.res=res;S.p=P;S.v=w;
+  S.res=res;S.p=P;S.v=w;if(res==='6k'&&trialT){clearTimeout(trialT);trialT=setTimeout(settle,1e4)}
 }
-const best=k=>{const mem=navigator.deviceMemory||8,touch=matchMedia('(pointer:coarse)').matches;return M.seats[k].hi&&gl.getParameter(gl.MAX_TEXTURE_SIZE)>=8192&&!touch&&mem>=8?'8k':'4k'};
+// 席の画像の画質。スマホとタブレットは、標準の画角で画像と画面の細かさがほぼ同じになる6K。メモリの少ない端末と、通信量を抑える設定のときは4K
+const best=k=>{const mem=navigator.deviceMemory||8,touch=matchMedia('(pointer:coarse)').matches;
+  if(!M.seats[k].hi||gl.getParameter(gl.MAX_TEXTURE_SIZE)<8192)return'4k';
+  return touch?mem>=4&&!light&&!navigator.connection?.saveData?'6k':'4k':mem>=8?'8k':'4k'};
+// 6Kを読む間と、そのあと10秒は印を残す。印が残ったまま開き直されたら、メモリ不足で落ちたとみなして、この端末では4Kにする
+const HD6='sauna-6k',note=v=>{try{v?localStorage.setItem(HD6,v):localStorage.removeItem(HD6)}catch{}};
+let light=false,trialT=0;try{light=!!localStorage.getItem(HD6);if(light)note('no')}catch{}
+const lighten=()=>{clearTimeout(trialT);trialT=0;light=true;note('no')},settle=()=>{if(trialT&&!light){clearTimeout(trialT);trialT=0;note()}};
+const trial=()=>{if(light)return;clearTimeout(trialT);trialT=setTimeout(settle,7e4);note('try')};   // 読み込みが終わったら、loadSeat が残りを10秒に縮める
+addEventListener('pagehide',settle);document.addEventListener('visibilitychange',()=>document.hidden&&settle());   // 自分で閉じたり、ほかのアプリに移ったりしたときは、落ちたと数えない
 const mark=(id,k)=>document.querySelectorAll(id+' button').forEach(b=>b.setAttribute('aria-pressed',b.dataset.k===k)),wait=ms=>new Promise(r=>setTimeout(r,ms));
 const env=async()=>{if(!envT&&view==='sea')envT=tex(await pic('env_SEA_1k.webp'),1,1)};
 const keep=()=>{try{localStorage.setItem('sauna-view',view)}catch{}};
 // 高画質版は読めなくても、粗い画像のまま続ける
-const sharpen=(k,me)=>loadSeat(k,best(k)).catch(e=>{console.warn(e);if(me===turn&&entered)say('高画質の画像を読み込めませんでした。同じ場所を選ぶと、もう一度試します')}).finally(()=>document.documentElement.dataset.ready=1);
+const sharpen=(k,me)=>loadSeat(k,best(k)).then(()=>cache[k]?.res==='6k'&&gl.getError()===gl.OUT_OF_MEMORY?(lighten(),loadSeat(k,'4k')):0).catch(e=>{console.warn(e);if(me===turn&&entered)say('高画質の画像を読み込めませんでした。同じ場所を選ぶと、もう一度試します')}).finally(()=>document.documentElement.dataset.ready=1);
 // 切り替えに失敗したら、選択の表示をいま見えている席と景色に戻す(同じボタンでやり直せる)
 const undo=()=>{const S=cache[seat];if(!S?.t)return;goal=seat;view=S.v;mark('#seats',seat);mark('#views',view);keep();if(ac)mixer()};
 const tell=()=>cv.setAttribute('aria-label',`${kind(seat)==='sauna'?'サウナ室の':''}${names[seat]}から見た全方位映像。景色は${views[view].name}。ドラッグか矢印キーで見回せます`);
@@ -675,7 +685,7 @@ async function look(w){
   if(me!==turn)return;tell();if(cache[seat].res==='1k')await sharpen(seat,me);
 }
 // GPUの都合で描画が打ち切られたら、画像を読み直して同じ席から続ける
-cv.addEventListener('webglcontextlost',e=>{e.preventDefault();$('fade').classList.add('on');say('映像が止まりました。戻らないときは、再読み込みしてください');clearTimeout(sayT)});
+cv.addEventListener('webglcontextlost',e=>{e.preventDefault();if(trialT)lighten();$('fade').classList.add('on');say('映像が止まりました。戻らないときは、再読み込みしてください');clearTimeout(sayT)});
 cv.addEventListener('webglcontextrestored',async()=>{
   if(!ready)return location.reload();
   try{for(const k in cache)delete cache[k];envT=flameT=null;setup();await Promise.all([sit(goal),pic('flame.webp').then(b=>flameT=tex(b))]);say('映像が戻りました')}
