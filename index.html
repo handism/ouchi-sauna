@@ -514,16 +514,16 @@ vec4 cell(sampler2D s,vec2 q,float i){vec2 z=vec2(textureSize(s,0))/vec2(12.,9.)
 vec4 leaves(vec2 q,float i){vec4 a=cell(pA,q,i),c=cell(pC,q,i);return vec4((decL(a.rgb,mx.x)*lv.x+decN(c.rgb,mx.z)*lv.z)*c.a,c.a);}
 // 体から立つ湯気: 胸から足先までの線の上に立ちのぼる細い筋を、目からたどって足し合わせる。上るほどよじれて広がり、風に流れて消える
 vec4 vapor(vec3 d,vec3 am){
-  float cut=smoothstep(.62,.12,d.z)*smoothstep(-.55,-.15,d.y);if(cut<=0.)return vec4(0);   // 上と後ろへ向かって、切れ目を見せずに薄れさせる
+  float cut=smoothstep(.62,.12,d.z)*smoothstep(-.55,-.15,d.y)*mix(.10,1.,smoothstep(-.12,-.45,d.z));if(cut<=0.)return vec4(0);   // 上と後ろへ向かって、切れ目を見せずに薄れさせる。遠くの幹や島に重なる高さ(d.zが-.12より上)では、幹が透けたり島から煙が出たりして見えるので、ほとんど消す
   const vec3 A0=vec3(5.23,.78,.66),AB=vec3(.04,1.02,-.26);float T=1.,dt=.125;vec3 L=vec3(0),
     sky=mix(vec3(dot(am,vec3(.3,.5,.2))),am,mix(.90,.38,min(lv.x,1.)))*1.12+vec3(.030,.021,.014)*lv.x;   // 空と雪あかり。灯りがあるときは白く、消したときは空の色のまま(白に寄せると、青い景色の中で桃色に見える)
   for(int i=0;i<15;i++){   // 目の位置は変わらないので、距離を固定した層で足せばざらつきが出ない
     vec3 p=eye+d*(.36+float(i)*dt);float k=clamp((p.y-A0.y)/AB.y,0.,1.);vec3 q=p-A0-AB*k;float h=q.z;if(h<-.12||h>1.1)continue;
     float g=max(h,0.);q.x-=.16*g*g+.05*sin(g*5.-time*.9+k*4.)*g;float r=dot(q.xy,q.xy),w=.17+.22*g,b=exp(-r/(w*w))*smoothstep(-.12,.10,h)*exp(-g*1.7)*smoothstep(1.1,.6,h);if(b<.01)continue;
     vec3 s=vec3(p.x-g*.12,p.y,p.z*1.25-time*.15);vec2 v=vec2(texture(noi,s*.9+vec3(.3,.1,0)).r,texture(noi,s*.9+vec3(.8,.6,0)).r)-.5;s+=vec3(v,(v.x-v.y)*.7)*(.42+.60*g);   // 立ちのぼりながら渦を巻く。縦に引き伸ばすと、日差しの筋に見える
-    float m=texture(noi,s*1.05+vec3(.5,.2,-time*.02)).r;if(m<.45)continue;   // m: 湯気の出ている所と切れ間。切れ間は計算を省く
-    s+=vec3(texture(noi,s*2.1+.15).r-.5,texture(noi,s*2.1+.55).r-.5,0.)*.19;float f=texture(noi,s*2.6).r*.62+texture(noi,s*5.7+.4).r*.38;   // f: 細かいほつれ
-    float n=smoothstep(.45,.64,m)*(.10+1.25*smoothstep(.46,.68,f));
+    float m=texture(noi,s*1.05+vec3(.5,.2,-time*.02)).r;if(m<.43)continue;   // m: 湯気の出ている所と切れ間。切れ間は計算を省く
+    s+=vec3(texture(noi,s*2.1+.15).r-.5,texture(noi,s*2.1+.55).r-.5,0.)*.11;float f=texture(noi,s*1.5).r;   // f: 濃い所と淡い所。これより細かい模様を足すと、デッキの擦り傷や霜に見える
+    float n=smoothstep(.43,.68,m)*(.16+1.0*smoothstep(.38,.64,f))*1.25;
     float a=1.-exp(-b*mix(1.15,.55,k)*n*body*cut*dt*8.5);vec3 e=p-vec3(6.02,.86,.62);
     L+=T*a*(sky+lv.x*vec3(1.,.52,.22)*.010/(.10+dot(e,e)));T*=1.-a;}
   return vec4(L,1.-T);}
