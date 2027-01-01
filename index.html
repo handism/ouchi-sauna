@@ -178,7 +178,8 @@ float flakes(vec3 d,int near,float T){   // T: その向きで最初に物に当
     vec2 c=floor(p),f=p-c;c.x=mod(c.x,N);vec3 h=fract(sin(vec3(dot(c,vec2(127.1,311.7)),dot(c,vec2(269.5,183.3)),dot(c,vec2(419.2,371.9)))+float(i))*43758.5453);
     float sz=N/6.2832/r*(.011+.012*h.z)*(i<0?.5:1.),nr=smoothstep(3.4,1.3,r);vec2 q=(f-.2-.6*h.xy)*vec2(1.,ce);float w=length(q);
     if(nr>0.&&w<sz*2.){float a=atan(q.y,q.x+1e-6)+time*(h.x-.5)*1.6;w*=1.+nr*(.13*sin(a*2.+h.y*6.)+.05*sin(a*3.+h.x*9.));sz*=1.-.34*nr;}   // 近くの粒は、すこしいびつな丸い綿雪がゆっくり回り、ピントが外れてぼける(凹凸を強くすると、蝶や葉の形に見える)
-    float b=step(.45,h.z)*smoothstep(sz*(1.+.7*nr),sz*.25*(1.-nr),w)*(.75-.06*float(i))*(1.-.42*nr);if(b>0.){b*=open_(eye+d*D);s+=b;flr+=b*D;}}
+    float b=step(.45,h.z)*smoothstep(sz*(1.+.7*nr),sz*.25*(1.-nr),w)*(.75-.06*float(i))*(1.-.42*nr)*smoothstep(0.,.11*D,T-D);if(b>0.){   // 物に近づいた粒は、少し手前から薄れて消える。距離だけで切ると、大きな粒が半円に見える
+      b*=open_(eye+d*D);s+=b;flr+=b*D;}}
   flr/=max(s,1e-4);
   return min(s,1.)*smoothstep(3.5,1.6,abs(el));}
 `;
@@ -441,22 +442,25 @@ vec3 inTub(vec3 Q){vec3 e=normalize(Q-vec3(3.3,3.02,.62));vec2 p=e.xy/max(length
   return bounce(e,decL(texture(tb,p).rgb,mx.x))*lv.x+decN(texture(tb,p+vec2(0,.5)).rgb,mx.z)*lv.z;}
 // 水風呂の席から見た水の底。底までの水が長いほど輪郭がやわらぐ。くっきりしたままだと、水が無く、濡れた板の床に見える。s: 水の中を通る長さ(m)
 // 腰掛けの板のすき間からは水中灯のすぐ前が見えて、白い切れ端が浮くので、座面のまわりの照明の光には上限をつける
+// 隣り合う2×2の画素で標本の位置を分け合い(share)、計算した色を4画素でならす(quad)。1画素の点は少ないまま、4倍の点で計算したのと同じなめらかさになる
+vec2 share(){vec2 p=floor(gl_FragCoord.xy),m=mod(p,2.);p=floor(p*.5);float g=fract(52.9829189*fract(dot(p,vec2(.06711056,.00583715)))),k=m.x+2.*m.y;return vec2(6.2832*(g+.25*k),(k*.25+.125));}   // x: 回す角度、y: 中心からの距離のずれ
+vec3 quad(vec3 c,vec3 lo,vec3 hi){vec2 m=mod(floor(gl_FragCoord.xy),2.)-.5;c-=dFdx(c)*m.x*dFdx(m.x);c-=dFdy(c)*m.y*dFdy(m.y);return clamp(c,lo,hi);}   // lo・hi: 標本の範囲。水面のふちでは隣の画素の値が決まらず、緑などの点になるので、範囲の外へ出さない
 vec3 bed(vec3 D){vec2 u=uvOf(D);vec3 a=decL(texture(A,u).rgb,mx.x);float y=3.02+D.y*.82/max(-D.z,1e-3),l=max(a.r,1e-4);a*=mix(1.,min(l,.030)/l,smoothstep(2.965,2.945,y));return bounce(D,a)*lv.x+decN(texture(C,u).rgb,mx.z)*lv.z;}
 vec3 deep(vec3 Q,float s){
-  vec3 D=Q-eye;float l=length(D),R=(.0015+.0115*smoothstep(.0,1.3,s))/l;D/=l;vec3 x=normalize(cross(D,vec3(0,1,.01))),y=cross(D,x),c=bed(D);const float N=4.;float a=6.2832*grain();
-  for(float i=0.;i<N;i++){float r=sqrt((i+.6)/N)*R;c+=bed(normalize(D+x*cos(a)*r+y*sin(a)*r));a+=2.39996;}
-  return c/(N+1.);}
+  vec3 D=Q-eye;float l=length(D),R=(.0015+.0115*smoothstep(.0,1.3,s))/l;D/=l;vec3 x=normalize(cross(D,vec3(0,1,.01))),y=cross(D,x),c=vec3(0),lo=vec3(1e3),hi=vec3(0),v;const float N=5.;vec2 h=share();float a=h.x;
+  for(float i=0.;i<N;i++){float r=sqrt((i+h.y)/N)*R;v=bed(normalize(D+x*cos(a)*r+y*sin(a)*r));c+=v;lo=min(lo,v);hi=max(hi,v);a+=2.39996;}
+  return quad(c/N,lo,hi);}
 // 手ですくった直後の荒れた水面: 映り込みの向きが急に変わる所は、細かいさざ波で像がほどける。ぼかさないと、枝が等高線のような細い線の渦になる
 vec3 rough(vec3 q,float b,float c){
   if(b<.001)return mirror(q);
-  vec3 x=normalize(cross(q,vec3(0,1,.01))),y=cross(q,x),s=mirror(q);float a=6.2832*grain();
-  float N=pane>0.?8.:c>.72?3.:6.;   // 夕暮れの空はなだらかなので、少ない点で足りる。真下に近い向きは映り込みが淡いので、さらに減らす
-  float lo=s.g,hi=s.g;
-  for(float i=0.;i<N;i++){float r=sqrt((i+.6)/N)*b;vec3 v=q+x*cos(a)*r+y*sin(a)*r*1.5;v.z=abs(v.z);v=mirror(normalize(v));s+=v;lo=min(lo,v.g);hi=max(hi,v.g);a+=2.39996;}
-  if(pane>0.||hi<lo*1.35)return s/(N+1.);
+  vec3 x=normalize(cross(q,vec3(0,1,.01))),y=cross(q,x),s=vec3(0);float g=grain(),h=pane>0.?.5:g,a=6.2832*g*(pane>0.?smoothstep(.006,.016,b):1.);   // 冬の森: ぼけが小さい静かな水面では、標本を回さない。画素ごとに回すと、映った幹や枝の縁に点々が出る
+  float N=pane>0.?12.:c>.72?4.:7.;   // 夕暮れの空はなだらかなので、少ない点で足りる。真下に近い向きは映り込みが淡いので、さらに減らす
+  float lo=1e3,hi=0.;
+  for(float i=0.;i<N;i++){float r=sqrt((i+h)/N)*b;vec3 v=q+x*cos(a)*r+y*sin(a)*r*1.5;v.z=abs(v.z);v=mirror(normalize(v));s+=v;lo=min(lo,v.g);hi=max(hi,v.g);a+=2.39996;}
+  if(pane>0.||hi<lo*1.35)return s/N;
   // 夕暮れの空に、島や林の暗い影が混ざる所だけは点を足す。少ない点のままだと、影の縁に指紋のような細かい縞が出る
-  const float M=18.;float g=fract(grain()*7.13+.37);for(float i=0.;i<M;i++){float r=sqrt((i+g)/M)*b;vec3 v=q+x*cos(a)*r+y*sin(a)*r*1.5;v.z=abs(v.z);s+=mirror(normalize(v));a+=2.39996;}
-  return s/(N+M+1.);}
+  const float M=18.;for(float i=0.;i<M;i++){float r=sqrt((i+h)/M)*b;vec3 v=q+x*cos(a)*r+y*sin(a)*r*1.5;v.z=abs(v.z);s+=mirror(normalize(v));a+=2.39996;}
+  return s/(N+M);}
 // 水底で揺れる光の網: 動く点のうち、近い2つから同じ距離にある所(網の目の境)ほど明るい。3つの境が集まる所は太く光る
 float net(vec2 p){
   p+=1.1*vec2(texture(noi,vec3(p*.17,time*.021)).r,texture(noi,vec3(p*.17+.5,time*.023)).r)+.40*vec2(texture(noi,vec3(p*.43+.2,time*.04)).r,texture(noi,vec3(p*.43+.7,time*.043)).r);vec2 c=floor(p),f=p-c;float s=0.,m=0.,z=smoothstep(.35,.65,texture(noi,vec3(p*.11+.3,time*.03)).r),k=mix(5.5,9.5,z);   // k: 線の細さ。場所によって変える。細くしすぎると、床のひび割れに見える
@@ -490,7 +494,8 @@ vec3 water(vec3 d){
 float slab(vec3 e,vec3 d,vec3 a,vec3 b){vec3 v=1./(d+vec3(1e-6)),p=(a-e)*v,q=(b-e)*v,l=min(p,q),h=max(p,q);float n=max(max(l.x,l.y),max(l.z,0.));return min(h.x,min(h.y,h.z))>n?n:99.;}
 float solid(vec3 d){
   float z=min(d.z,-1e-4),T=-eye.z/z;vec2 p=eye.xy+d.xy*T;if(p.x<1.6||p.x>7.39||p.y<-2.63||p.y>4.56)T=(-.30-eye.z)/z;   // デッキの外は、少し低い雪原
-  T=min(T,slab(eye,d,vec3(-1.73,-.27,-.2),vec3(1.76,3.,2.7)));T=min(T,slab(eye,d,vec3(2.3,2.51,0.),vec3(4.3,4.43,.30)));
+  T=min(T,slab(eye,d,vec3(-1.73,-.27,-.2),vec3(1.76,3.,2.7)));{float k=(.30-eye.z)/z;vec2 q=eye.xy+d.xy*k;   // 浴槽: 縁の内側に入る向きは、水面か内側の壁まで見通す
+    if(all(greaterThan(q,tub.xz))&&all(lessThan(q,tub.yw))){vec2 v=(mix(tub.xz,tub.yw,step(0.,d.xy))-eye.xy)/(d.xy+sign(d.xy)*1e-5+1e-7);T=min(T,min((wz-eye.z)/z,min(v.x,v.y)));}else T=min(T,slab(eye,d,vec3(2.3,2.51,0.),vec3(4.3,4.43,.30)));}
   T=min(T,slab(eye-vec3(0,0,.064*eye.x),d-vec3(0,0,.064*d.x),vec3(-2.55,-.75,2.72),vec3(2.5,3.4,2.98)));   // 傾いた屋根
   for(int i=0;i<2;i++){float x=i==0?5.18:6.60;T=min(T,slab(eye,d,vec3(x-.40,.62,0.),vec3(x+.40,1.82,.40)));T=min(T,slab(eye+vec3(0,0,eye.y),d+vec3(0,0,d.y),vec3(x-.36,-.02,.92),vec3(x+.36,.55,1.02)));}   // 座面と背もたれ
   T=min(T,slab(eye,d,vec3(5.68,.67,.40),vec3(6.18,1.17,.48)));return min(T,slab(eye,d,vec3(1.86,-1.,0.),vec3(2.3,-.55,.55)));}
@@ -501,13 +506,16 @@ vec3 warm(vec3 P){
   if(P.y<2.5)for(int i=0;i<4;i++){v=P-vec3(2.63+.46*float(i),2.5,.265);s+=vec3(.087,.059,.040)/(dot(v,v)+.03);}
   for(int i=0;i<39;i++){v=P-blb[i];s+=vec3(1.,.55,.24)*.006/(dot(v,v)+.01);}
   return s;}
-// 枝から落ちる雪: 塊がほどけながら落ち、粉になって風に流れる
+// 枝から落ちる雪: 雪玉が次々にこぼれ、落ちながらほどけて、丸くふくらむ粉になって風に流れる
 float powder(vec3 d,float el){
   if(puff.z<0.||puff.z>7.)return 0.;float t=puff.z,az=atan(d.x,d.y)/6.2832+.5-puff.x;az-=floor(az+.5);
-  float e0=(.5-puff.y)*PI,f=.085*t*t/(1.+.42*t),x=az*6.2832*cos(el)-.004*t*t*.35,y=el-e0,wd=.017+.0100*t;if(abs(x)>wd*4.||y>.05||y<-f-.08)return 0.;
-  float k=(y+f)/(f*.85+.012),v=texture(noi,vec3(x*9.+puff.w,y*3.2+t*.17,t*.09)).r*.6+texture(noi,vec3(x*31.,y*9.+t*.5,t*.2+puff.w)).r*.4;
-  float b=exp(-x*x/(wd*wd*(1.+.8*clamp(k,0.,1.))))*smoothstep(-.18,.12,k)*smoothstep(1.25,.25,k);
-  return clamp(b*smoothstep(.30,.62,v)*2.3*smoothstep(0.,.12,t)*exp(-t*.34)*smoothstep(7.,5.,t),0.,.92);}
+  vec2 p=vec2(az*6.2832*cos(el),el-(.5-puff.y)*PI);if(abs(p.x)>.34||p.y>.07||p.y<-.75)return 0.;
+  vec3 s=vec3(p*4.+vec2(0,t*.35),t*.05+puff.w);vec2 o=p,v=vec2(texture(noi,s).r,texture(noi,s+.47).r)-.5;p+=v*(.012+.014*t);   // 粉の縁を、もくもくと崩す。模様は縦横同じ細かさにする。縦に伸ばすと、滝に見える
+  float b=0.;
+  for(int i=0;i<9;i++){float f=float(i),q=t-f*.10;if(q<=0.)continue;vec3 h=fract(sin(vec3(f*12.99,f*78.23,f*37.72)+puff.w*41.)*43758.5453);   // 遅れてこぼれる塊。速いものほど早くほどける
+    float a=.11*q*q/(1.+(.60+1.3*h.x)*q),r=.008+.0135*q*(.6+.8*h.y);vec2 e=p-vec2((h.z-.5)*(.030+.016*q)+.0032*q*q,-a);b+=exp(-dot(e,e)/(r*r))*smoothstep(0.,.25,q)*(.16+.84*exp(-q*(.55+.35*h.y)));}
+  o+=v*.012;float n=texture(noi,vec3(o*9.+vec2(0,t*.9),t*.07+puff.w)).r*.62+texture(noi,vec3(o*23.+vec2(0,t*2.3),t*.11+.4)).r*.38;   // 濃淡。塊と一緒に落とす。大きくゆがめた位置で読むと、しわや黒い縞に見える
+  return min(1.-exp(-b*1.5*smoothstep(.12,.85,n)),.90)*smoothstep(7.,4.5,t)*smoothstep(-.13,-.04,el);}   // 雪原に届いたら消える
 // 鉢植え: 葉を1枚ずつ動かして描いた96コマ(8秒でひとめぐり)を、植物を除いた背景に重ねる
 uniform vec4 cnd;uniform sampler2D pA,pC;uniform vec4 pot;uniform vec2 pfr;
 vec4 cell(sampler2D s,vec2 q,float i){vec2 z=vec2(textureSize(s,0))/vec2(12.,9.);return texture(s,(vec2(mod(i,12.),floor(i/12.))+clamp(q,.5/z,1.-.5/z))/vec2(12.,9.));}
