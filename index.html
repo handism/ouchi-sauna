@@ -571,7 +571,9 @@ void main(){
   vec2 fq=(u-frr.xy)/(frr.zw-frr.xy);
   if(frr.z>0.&&all(greaterThan(fq,vec2(0)))&&all(lessThan(fq,vec2(1)))){   // 扉ごしに見える火の明かりと、炉の窓の炎。照明を消すと目が慣れて明るく見える
     float t=(gy-eye.y)/d.y;vec3 p=eye+d*t;float w=eye.y<gy&&d.y>0.?inbox(p.xz,t*tanf*1.4/res.y,0.):0.,wi=eye.y<gy&&d.y>0.?inbox(p.xz,t*tanf*1.4/res.y,.042):0.;   // wi: 窓枠の内側の縁まで
-    vec3 b=decL(texture(fr,fq).rgb,.6),e=b*vec3(1.,.31,.14)*lv.y*flick*mix(1.2,3.2,dim);float k=max(e.r,e.g);e*=inversesqrt(1.+k*k*2.5);
+    // 照明を消すと、室内の席では火の明かりで壁まで見えるので、外から見る室内も同じように見せる。外気浴の席からは、火に照らされた面が斜めにしか見えず暗いので、水風呂の席より強める。つまみが半分のときまで強めると、照明と二重に明るくなるので、消えぎわで急に効かせる
+    float far_=smoothstep(4.,4.8,eye.x),dk=dim*dim*dim;vec3 b=1e-5*(exp2(texture(fr,fq).rgb*15.873)-1.),e=b*vec3(1.,.31,.14)*lv.y*flick*mix(mix(1.2,3.2,dim),mix(17.,95.,far_),dk);
+    e=mix(e,max(e,e.r*vec3(1.,.28,.055)),dk);float k=max(e.r,e.g);e*=inversesqrt(1.+k*k*mix(2.5,mix(4.,14.,far_),dk));   // 火から遠い壁が真っ赤に沈まないよう、木の色に寄せる
     if(wi>0.){vec3 f=fire(eye,d,ff,1.)*vec3(1.,.68,.27)*lv.y*hot*.5*smoothstep(.001,.006,b.r);e=mix(e,b*vec3(1.,.14,.016)*.6*lv.y*flick+f*w,wi);glow=max(glow,w*.13*smoothstep(.2,1.2,f.r));}
     col+=e;}
   if(ip){float i=floor(pfr.x);vec4 f=mix(leaves(pq,i),leaves(pq,mod(i+1.,96.)),pfr.x-i);col=col*(1.-f.a)+f.rgb;}
@@ -638,7 +640,7 @@ const drop=t=>t&&gl.deleteTexture(t),use=(b,w,al)=>{if(!b)return null;const t=te
 const byView=w=>w,byRes=(w,res)=>w+res;
 const EXTRA={
   z:{must:1,wrap:1,file:k=>kind(k)==='sauna'&&`${k}_z.png`},   // 目からの距離
-  fi:{file:k=>M.seats[k].fire&&`${k}_fire.webp`},   // 扉ごしの火の光
+  fi:{file:k=>M.seats[k].fire&&`${k}_glow.webp`},   // 扉ごしの火の光
   st:{al:1,file:k=>M.seats[k].wet&&`${k}_st.webp`},   // 石の形の地図
   dl:{key:byView,file:(k,F)=>M.seats[k].door&&`${k}_${F}_d.webp`},   // 扉の外の灯り
   m:{key:byView,fine:1,wrap:1,file:(k,F)=>`${k}_${F}_m.webp`},   // 海・水面・空などの塗り分け
