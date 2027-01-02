@@ -295,6 +295,9 @@ float inbox(vec2 p,float px,float g){vec2 a=smoothstep(gz.xz-g-px,gz.xz-g+px,p)*
 `;
 const GLASS=`uniform sampler2D C;uniform vec3 blb[39];const vec3 SUN=normalize(vec3(-.25,1.,.30));
 // 消した電球のガラス: 光を消した画像では真っ黒な玉になるので、向こうの空が透け、縁が暗く締まり、夕日の側に光る点がひとつ映るガラス玉として描く。p: 照明の画像でこの画素が電球に占められている割合、sk: 空の色、su: 夕日の側の色
+const vec4 CP[2]=vec4[2](vec4(6.018,.863,.592,.030),vec4(4.619,3.956,.219,.043));   // ろうそくの炎の根元の位置と、炎の高さ。机の上、デッキの上
+// 照明を消しても残す、ろうそくの明かりの割合。照明の画像には、ろうそくの光も一緒に入っているので、炎のまわりだけは、つまみに合わせて暗くしない。60cmで完全に切る。裾を長く引くと、消したはずの浴槽の光の帯が、細い線になって残る
+float kept(vec3 d){float w=0.;for(int i=0;i<2;i++){vec3 q=CP[i].xyz+vec3(0,0,.01)-eye;if(dot(q,d)<=0.)continue;vec3 c=cross(q,d);float k=max(1.-dot(c,c)/.36,0.);w=max(w,k*k*k);}return w;}
 vec3 glass(vec3 d,float p,vec3 sk,vec3 su){
   for(int i=0;i<39;i++){vec3 e=blb[i]-eye;float l=length(e);e/=l;float R=.027/l;if(dot(d,e)<1.-R*R*.9)continue;
     vec3 x=normalize(cross(e,vec3(0,0,1))),y=cross(x,e);vec2 q=vec2(dot(d,x),dot(d,y))/R;float r=min(length(q),1.);
@@ -354,7 +357,7 @@ void main(){
     vec3 bs=vec3(0),ns=vec3(0);for(int j=0;j<8;j++){float h=float(j)*.7854;vec2 v=uvOf(normalize(vec3(l+(j%2==0?.031:.058)*vec2(cos(h),sin(h)),2.2455)-eye));bs+=decL(texture(B,v).rgb,mx.y)/8.;ns+=decN(texture(C,v).rgb,mx.z)/8.;}
     k*=mix(.62,.40,smoothstep(.015,.024,r));b+=bs*vec3(1.,.2,1./30.)*vec3(1.,1.25,1.25)*k;n+=ns*k;}
   vec3 mk=texture(ms,u).rgb;n=sway(u,n,1.-mk.b,asin(d.z),mx.z);if(mk.r>.004)n=mix(n,sea(d,n)*mix(vec3(.92,.93,.92),DT,mk.g),mk.r);
-  vec2 dq=(u-dlr.xy)/(dlr.zw-dlr.xy);if(dlr.z>0.&&all(greaterThan(dq,vec2(0)))&&all(lessThan(dq,vec2(1)))){vec3 l=decL(texture(dl,dq).rgb,2.5);float k=smoothstep(.25,1.6,l.r)*mk.g;if(k>0.)n+=glass(d,k,sky*DT,sun*DT);n+=orbs(d,l)*lv.x*(1.-mk.r);}   // 扉の外の灯り。屋外の席と同じく、照明のつまみに合わせる。消したときの電球はガラス玉にする
+  vec2 dq=(u-dlr.xy)/(dlr.zw-dlr.xy);if(dlr.z>0.&&all(greaterThan(dq,vec2(0)))&&all(lessThan(dq,vec2(1)))){vec3 l=decL(texture(dl,dq).rgb,2.5);float k=smoothstep(.25,1.6,l.r)*mk.g;if(k>0.)n+=glass(d,k,sky*DT,sun*DT);n+=orbs(d,l)*mix(lv.x,1.,kept(d))*(1.-mk.r);}   // 扉の外の灯り。屋外の席と同じく、照明のつまみに合わせる。消したときの電球はガラス玉にする
   if(snow>0.&&d.y>.05){vec2 w0=(eye+d*(2.675-eye.y)/d.y).xz,w1=(eye+d*(2.712-eye.y)/d.y).xz,lo=vec2(-1.2125,1.1075),hi=vec2(-.4875,1.7325);   // 窓の外の雪(窓枠にはかからないように切る)
     if(all(greaterThan(min(w0,w1),lo))&&all(lessThan(max(w0,w1),hi)))n=mix(n,vec3(.62,1.05,2.1),min(flakes(d,1,99.)*1.3,1.)*snow);}
   if(mk.g>.004){   // 扉のガラスごしの外(緑=ガラスの見えている範囲)。軒下の床には雪を降らせず、灯りはにじませる
@@ -376,7 +379,7 @@ void main(){
     float wi=q>0.?inbox(z.xz,q*tanf*1.4/res.y,.042)*mk.g:0.;
     vec2 v=smoothstep(vec2(-.01),vec2(.095,.085),min(z.xz-gz.xz,gz.yw-vec2(.045,0.)-z.xz));float sf=v.x*v.y;   // 縁へ向かって暗く溶かす。四角く切れると、外に貼り紙が浮いているように見える。取っ手の側は、窓の縁より4.5cm手前で枠に隠れる
     if(wi>0.)e=mix(e,(b*vec3(1.,.55,.26)*mix(.14,.20,dim)+soft(E,r)*vec3(1.,.68,.27)*hot*mix(.05,.085,dim)*smoothstep(.0006,.0030,b.r)*w)*sf*lv.y*flick,wi);}   // 窓の中は、部屋の明るさ合わせ(ada)に通すと薄茶の板に見えるので、熾火の色のまま暗く敷く。最後の項は、手前の取っ手の影
-  vec3 col=a*lv.x+e+n*lv.z;
+  vec3 col=a*mix(lv.x,1.,mk.g>.004?kept(d)*mk.g:0.)+e+n*lv.z;
   vec2 wq=(u-wtr.xy)/(wtr.zw-wtr.xy);if(wtr.z>0.&&all(greaterThan(wq,vec2(0)))&&all(lessThan(wq,vec2(1)))){   // 濡れた石: 色が沈んで濃くなり、水の膜が灯りを映す
     float h=.5/float(textureSize(stm,0).y);wq.y=clamp(wq.y*.5,h,.5-h);vec4 N4=texture(stm,wq);vec3 q=texture(stm,wq+vec2(0,.5)).xyz-vec3(.5,.5,.7);
     if(N4.a>.01){vec2 w=soak(q)*N4.a;vec3 N=normalize(N4.xyz*2.-1.+.35*(vec3(texture(noi,q*9.).r,texture(noi,q*9.+.3).r,texture(noi,q*9.+.6).r)-.5)),P=q+st-vec3(0,0,.02),R=reflect(d,N);
@@ -410,7 +413,7 @@ vec2 tubSlope(vec2 p,out vec2 wave){slow=vec2(0);float T=time;vec2 g=vec2(0);flo
   for(int i=0;i<dn;i++){float t=drp[i].z;if(t<0.)continue;vec2 v=p-drp[i].xy;float r=length(v)+1e-4,x=r-t*.27;if(abs(x)<.11)g+=v/r*drp[i].w*cos(x*125.)*exp(-x*x*620.)*exp(-t*2.)*smoothstep(0.,.015,r);}   // しずくの小さな波紋
   return g;}
 // 手ですくった波がどれだけ残っているか(映り込みをぼかす角度)
-float agit(vec2 p){float s=0.;for(int i=0;i<4;i++){float t=rip[i].z;if(t<0.||t>9.)continue;float x=length(p-rip[i].xy)-t*.62;s+=.030*smoothstep(.45,-.10,x)*exp(-t*.50)*smoothstep(0.,.25,t);}return min(s,.034);}
+float agit(vec2 p){float s=0.;for(int i=0;i<4;i++){float t=rip[i].z;if(t<0.||t>9.)continue;float x=length(p-rip[i].xy)-t*.62;s+=.030*smoothstep(.45,-.10,x)*exp(-t*.50)*smoothstep(0.,.25,t);}return min(s,.034)*(pane>0.?.7:1.);}
 // 手からこぼれて落ちるしずくと、はね上がった粒: 向こうの景色が上下逆さに縮んで透けるので、上が暗く、下に空の明かりが集まる。白い線で描くと、画面の傷に見える
 vec3 spill(vec3 c,vec3 am){
   for(int i=0;i<sn;i++){vec2 a=seg[i].xy,b=seg[i].zw-a,v=gl_FragCoord.xy-a;float R=abs(srad[i]),k=clamp(dot(v,b)/max(dot(b,b),1e-4),0.,1.);vec2 w=(v-b*k)/max(R*mix(.55,1.,k),.9);float r=length(w);if(r>1.5)continue;
@@ -468,8 +471,8 @@ float net(vec2 p){
   for(int i=-1;i<2;i++)for(int j=-1;j<2;j++){vec2 g=vec2(i,j),h=fract(sin(vec2(dot(c+g,vec2(127.1,311.7)),dot(c+g,vec2(269.5,183.3))))*43758.5453);float w=exp(-k*length(g+.5+.38*sin(time*(.35+.3*h.yx)+6.2832*h)-f));s+=w;m=max(m,w);}
   return pow(1.-m/s,2.6)*3.2*mix(1.05,.60,z)*smoothstep(.22,.62,texture(noi,vec3(p*.23+.6,time*.05)).r)*1.35;}   // 所々で薄れて途切れる
 vec3 water(vec3 d){
-  float t=(wz-eye.z)/min(d.z,-1e-4);vec3 P=eye+d*t,n;vec2 wv,sl=tubSlope(P.xy,wv);float ag=agit(P.xy);
-  {float k=smoothstep(.0,.014,ag);sl=(sl-wv)*(1.+.8*k);wv*=1.-.85*k;sl+=wv;}   // 手ですくった波紋が通る所は、風のさざ波を静める。そのままだと、波紋が細かい波に埋もれて見えない
+  float t=(wz-eye.z)/min(d.z,-1e-4);vec3 P=eye+d*t,n;vec2 wv,sl=tubSlope(P.xy,wv);float ag=agit(P.xy),crest=0.;
+  {float k=smoothstep(.0,.014,ag);crest=dot(sl-wv,-normalize(d.xy));sl=(sl-wv)*(pane>0.?.38:1.+.8*k);wv*=1.-.85*k;sl+=wv;}   // 手ですくった波紋が通る所は、風のさざ波を静める。そのままだと、波紋が細かい波に埋もれて見えない
   n=normalize(vec3(-sl+wv*(pane>0.&&tbon<=0.?.70*smoothstep(.62,.32,-d.z):0.),1.));float c=max(dot(-d,n),0.),F=.02+.98*pow(1.-c,5.);
   vec3 q=reflect(d,n);q.z=abs(q.z);q=normalize(q);vec3 qb=q;if(pane<=0.){qb=reflect(d,normalize(vec3(wv*.62-sl,1.)));qb.z=abs(qb.z);}vec3 lb=bulbs(P,qb,tanf*3./res.y)*lv.x;   // 夕暮れの電球は、波を弱めて映す。細かい波のままだと、砕けて火花のように散らばる
   vec3 fill=vec3(0);
@@ -480,6 +483,7 @@ vec3 water(vec3 d){
   ag=max(ag,pane>0.?(tbon>0.?mix(.0025,.0035,smoothstep(.55,.15,c)):mix(.0008,.0026,smoothstep(.30,.62,c))):mix(.006,.010,smoothstep(.12,.45,c)));   // 冬の森: 鏡に近い水面に、幹や枝を素直に映す。奥の縁ぎわほど、くっきり静かに映す(n の波も弱める)。ぼけと波が強いと、雪をかぶったトウヒの映り込みが、うろこや割れた樹皮に見える。外気浴の席(tbon>0)から見る浅い角度では、くっきりさせると角ばった切れ端に見えるので、やわらかいままにする。夕暮れ: 映り込みは、ぼかさずに、さざ波の傾き(tubSlope)で崩す。大きくぼかすと、濁った水や煙に見える
   if(pane<=0.)for(int i=0;i<3;i++){vec2 e=normalize((i==0?vec2(7.22,4.38):i==1?vec2(7.22,1.):vec2(7.22,-2.45))-eye.xy);if(dot(q.xy,e)>0.)ag=max(ag,.055*smoothstep(.10,.03,abs(q.x*e.y-q.y*e.x)));}   // 電球を吊る柱の方向だけはぼかす。くっきり映ると、さざ波で折れ曲がって落書きのような線になる
   vec3 env=rough(q,ag,c)+fill;if(pane<=0.)env=mix(env,dot(env,vec3(.3,.5,.2))*vec3(1.30,.93,.80),.38*smoothstep(.08,.30,c));if(pane>0.)env=mix(env,dot(env,vec3(.3,.5,.2))*vec3(.90,.98,1.30),.45);   // 冬の森: 青い空がそのまま映ると、暗い板の継ぎ目や節が真っ青に、映った幹が黄土色の帯に見えるので、青みを抑える
+  if(pane>0.)env*=1.+clamp(crest*6.5,-.6,1.7);   // 冬の森のすくった波紋: 傾きのまま映すと、黒い幹や枝が折り返して、虫食いのような輪や油膜に見える。映り込みのゆがみは4割弱に抑え、代わりに、手前へ傾いた斜面を明るく、奥へ傾いた斜面を暗くして、輪の形を見せる
   vec3 refl=env+lb;wglow=smoothstep(.15,1.2,lb.r*F);
   // 夕暮れの底は、ゆるやかな波とすくった波紋だけで揺らす。細かいさざ波まで効かせると、板の継ぎ目が細かくくねって、しわの寄った布に見える
   vec3 f=refract(d,pane>0.?n:normalize(vec3(wv-sl-slow,1.)),1./1.33),lo=vec3(tub.x,tub.z,-.60),hi=vec3(tub.y,tub.w,wz),k=(mix(lo,hi,step(0.,f))-P)/(f+sign(f)*1e-5+1e-7);float s=max(min(k.x,min(k.y,k.z)),0.);
@@ -537,10 +541,9 @@ vec4 vapor(vec3 d,vec3 am){
     float m=texture(noi,q*.8).r,f=texture(noi,q*1.9+.3).r,on=smoothstep(.40,.60,texture(noi,vec3(o*3.1,time*.045-h*.10,.5)).r);
     float n=smoothstep(.42,.68,m)*(.35+.9*smoothstep(.36,.64,f));
     float a=1.-exp(-4.8*mix(.50,1.,smoothstep(.05,.50,k))*body*n*(.25+on)*exp(-x*x/(w*w))*smoothstep(-.06,.10,h)*smoothstep(.66,.165,h)*smoothstep(.25,.45,t*length(d.xy))*cut);vec3 c=p-vec3(6.02,.86,.62);
-    L+=T*a*(sky+lv.x*vec3(1.,.52,.22)*.010/(.10+dot(c,c)));T*=1.-a;}
+    L+=T*a*(sky+1.7*vec3(1.,.52,.22)*.010/(.10+dot(c,c)));T*=1.-a;}
   return vec4(L,1.-T);}
 // ランタンのろうそく: 画像の炎を、芯を支点にしならせて伸び縮みさせ、まわりに落ちる灯りも一緒に揺らす
-const vec4 CP[2]=vec4[2](vec4(6.018,.863,.592,.030),vec4(4.619,3.956,.219,.043));   // 炎の根元の位置と、炎の高さ。机の上、デッキの上
 vec2 candle(vec3 d,vec2 u,out float k){   // 画像を読む位置を返す。k: 灯りの明るさの倍率
   k=1.;
   for(int i=0;i<2;i++){vec4 c=CP[i];vec3 q=c.xyz-eye;if(dot(q,d)<=0.)continue;vec2 f=i==0?cnd.xy:cnd.zw;float r=length(cross(q,d))/(c.w*8.5);k+=(f.x-1.)/(1.+r*r);   // 灯りは、炎から離れるほどほかの照明にまぎれる
@@ -549,7 +552,7 @@ vec2 candle(vec3 d,vec2 u,out float k){   // 画像を読む位置を返す。k:
   return u;}
 void main(){
   vec3 d=ray(gl_FragCoord.xy);
-  float ck;vec2 u=candle(d,uvOf(d),ck);vec3 col=decL(texture(A,u).rgb,mx.x)*ck;float lit=smoothstep(.2,4.,col.b),glow=bulb(col,2.5,5.)*smoothstep(0.,.12,lv.x);col*=lv.x;vec3 n=decN(d.z>.02?smoothSky(u):texture(C,u).rgb,mx.z),m=texture(ms,u).rgb;float el=asin(d.z);
+  float ck;vec2 u=candle(d,uvOf(d),ck);vec3 col=decL(texture(A,u).rgb,mx.x)*ck;float lit=smoothstep(.2,4.,col.b),kl=kept(d),glow=bulb(col,2.5,5.)*max(smoothstep(0.,.12,lv.x),kl);col*=mix(lv.x,1.7,kl);vec3 n=decN(d.z>.02?smoothSky(u):texture(C,u).rgb,mx.z),m=texture(ms,u).rgb;float el=asin(d.z);
   vec2 pq=(u-pot.xy)/(pot.zw-pot.xy);bool ip=pot.z>0.&&all(greaterThan(pq,vec2(0)))&&all(lessThan(pq,vec2(1)));
   if(ip){vec4 c=cell(pC,pq,96.);col=mix(col,decL(cell(pA,pq,96.).rgb,mx.x)*lv.x,c.a);n=mix(n,decN(c.rgb,mx.z),c.a);if(u.y<pfr.y)m.b*=1.-c.a;}
   n=sway(u,n,1.-m.b,el,mx.z);
